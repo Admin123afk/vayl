@@ -204,37 +204,350 @@ async function esperar(id) {
   throw new Error("La tarea tardó demasiado. Inténtalo de nuevo.");
 }
 
+const JPEG_MINI = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+const MP4_MINI = new Uint8Array([
+  0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70,
+  0x6d, 0x70, 0x34, 0x32, 0x00, 0x00, 0x00, 0x00,
+]);
+const PISTA_FOTOS = "Pulsa “Guardar vídeo” o “Guardar imagen” para que vaya a Fotos.";
+let compartirFotos = null;
+let compartirVarios = null;
+
+function esAndroid() {
+  return /Android/i.test(navigator.userAgent || "");
+}
+
+function esIOS() {
+  const ua = navigator.userAgent || "";
+  if (/iPad|iPhone|iPod/i.test(ua)) return true;
+  const tactilMac = navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
+  if (!tactilMac || !window.matchMedia) return false;
+  return window.matchMedia("(pointer: coarse)").matches;
+}
+
+function esMovil() {
+  if (esIOS() || esAndroid()) return true;
+  const ua = navigator.userAgent || "";
+  if (/Mobi|webOS|BlackBerry|IEMobile|Opera Mini/i.test(ua)) return true;
+  if (!window.matchMedia) return false;
+  return window.matchMedia("(pointer: coarse)").matches && window.matchMedia("(hover: none)").matches;
+}
+
+function sonda(tipo, nombre) {
+  const bytes = tipo.startsWith("video/") ? MP4_MINI : JPEG_MINI;
+  return new File([bytes], nombre, { type: tipo });
+}
+
+function puedeCompartirArchivos(files) {
+  if (typeof navigator.canShare !== "function" || typeof navigator.share !== "function") return false;
+  if (!files || !files.length) return false;
+  try {
+    return navigator.canShare({ files });
+  } catch (e) {
+    return false;
+  }
+}
+
+function puedeCompartirAlguno() {
+  if (compartirFotos !== null) return compartirFotos;
+  compartirFotos = !esAndroid() && esMovil() && (
+    puedeCompartirArchivos([sonda("image/jpeg", "vayl.jpg")])
+    || puedeCompartirArchivos([sonda("video/mp4", "vayl.mp4")])
+  );
+  return compartirFotos;
+}
+
+function puedeCompartirVarios() {
+  if (compartirVarios !== null) return compartirVarios;
+  compartirVarios = puedeCompartirAlguno() && (
+    puedeCompartirArchivos([sonda("image/jpeg", "vayl-1.jpg"), sonda("image/jpeg", "vayl-2.jpg")])
+    || puedeCompartirArchivos([sonda("video/mp4", "vayl-1.mp4"), sonda("video/mp4", "vayl-2.mp4")])
+  );
+  return compartirVarios;
+}
+
+function tipoPorNombre(nombre) {
+  const ext = ((nombre || "").split(".").pop() || "").toLowerCase();
+  if (ext === "mp4" || ext === "m4v") return "video/mp4";
+  if (ext === "jpg" || ext === "jpeg") return "image/jpeg";
+  if (ext === "png") return "image/png";
+  if (ext === "gif") return "image/gif";
+  if (ext === "webp") return "image/webp";
+  if (ext === "mp3") return "audio/mpeg";
+  if (ext === "zip") return "application/zip";
+  return "";
+}
+
+function archivoDe(blob, nombre, header, kind) {
+  let tipo = (header || "").split(";")[0].trim().toLowerCase();
+  if (tipo === "image/jpg") tipo = "image/jpeg";
+  if (!tipo || tipo === "application/octet-stream" || tipo === "binary/octet-stream") {
+    const delBlob = (blob && blob.type ? blob.type.split(";")[0].trim().toLowerCase() : "");
+    tipo = (delBlob && delBlob !== "application/octet-stream" ? delBlob : "") || tipoPorNombre(nombre);
+  }
+  if (kind === "video") tipo = "video/mp4";
+  if (kind === "image" && (!tipo || !tipo.startsWith("image/"))) tipo = tipoPorNombre(nombre) || "image/jpeg";
+  if (kind === "audio") tipo = "audio/mpeg";
+  if (kind === "zip") tipo = "application/zip";
+  const ext = {
+    "video/mp4": "mp4",
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/gif": "gif",
+    "image/webp": "webp",
+    "audio/mpeg": "mp3",
+    "application/zip": "zip",
+  }[tipo];
+  let limpio = (nombre || "vayl").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "_").trim() || "vayl";
+  if (ext) limpio = `${limpio.replace(/\.[A-Za-z0-9]{1,8}$/, "")}.${ext}`;
+  return new File([blob], limpio, { type: tipo || "application/octet-stream" });
+}
+
+function descargarArchivo(file) {
+  const ancla = document.createElement("a");
+  const href = URL.createObjectURL(file);
+  ancla.href = href;
+  ancla.download = file.name;
+  document.body.append(ancla);
+  ancla.click();
+  ancla.remove();
+  setTimeout(() => URL.revokeObjectURL(href), 1500);
+}
+
+function descargarArchivos(files) {
+  if (files.length <= 1) {
+    if (files[0]) descargarArchivo(files[0]);
+    return;
+  }
+  files.forEach((file, indice) => {
+    setTimeout(() => descargarArchivo(file), indice * 400);
+  });
+}
+
+function filaDe(button) {
+  const card = button.closest("article");
+  if (!card) return button.parentElement;
+  let fila = card.querySelector(".btn-row");
+  if (!fila) {
+    fila = document.createElement("div");
+    fila.className = "btn-row";
+    const cuerpo = card.querySelector(":scope > div") || card;
+    cuerpo.append(fila);
+  }
+  return fila;
+}
+
+function leerZip(buffer) {
+  const bytes = new Uint8Array(buffer);
+  const view = new DataView(buffer);
+  const files = [];
+  let offset = 0;
+  while (offset + 30 <= bytes.length) {
+    if (view.getUint32(offset, true) !== 0x04034b50) break;
+    const flags = view.getUint16(offset + 6, true);
+    const method = view.getUint16(offset + 8, true);
+    const size = view.getUint32(offset + 18, true);
+    const nameLen = view.getUint16(offset + 26, true);
+    const extraLen = view.getUint16(offset + 28, true);
+    if (flags & 0x8) throw new Error("zip");
+    const nameStart = offset + 30;
+    const dataStart = nameStart + nameLen + extraLen;
+    if (dataStart + size > bytes.length) throw new Error("zip");
+    const nombre = new TextDecoder("utf-8").decode(bytes.subarray(nameStart, nameStart + nameLen)).split("/").pop();
+    if (method !== 0) throw new Error("zip");
+    if (nombre && !nombre.endsWith("/")) {
+      const trozo = bytes.subarray(dataStart, dataStart + size);
+      files.push(archivoDe(new Blob([trozo]), nombre, "", "image"));
+    }
+    offset = dataStart + size;
+  }
+  if (!files.length) throw new Error("zip");
+  return files;
+}
+
+async function pedirArchivo(url, kind, extra) {
+  const id = await crearTrabajo({
+    op: "download",
+    url,
+    kind,
+    index: extra?.index ?? 0,
+    variant: extra?.variant || "best",
+  });
+  const tarea = await esperar(id);
+  if (tarea.status === "error") throw new Error(tarea.error || "No se pudo descargar.");
+  const respuesta = await fetch(`/api/jobs/${encodeURIComponent(id)}/file`);
+  const tipo = respuesta.headers.get("content-type") || "";
+  if (!respuesta.ok || tipo.includes("application/json")) {
+    const data = await respuesta.json().catch(() => ({}));
+    throw new Error(data.error || "No se pudo descargar.");
+  }
+  const blob = await respuesta.blob();
+  const nombre = nombreDe(respuesta.headers.get("content-disposition"), extra?.nombre || "vayl");
+  return archivoDe(blob, nombre, tipo, kind);
+}
+
+function mostrarGuardarEnFotos(ancla, files) {
+  const fila = filaDe(ancla);
+  if (!fila) return;
+  const previo = fila.querySelector(".js-guardar-fotos");
+  if (previo) previo.remove();
+  const btn = boton(
+    "Guardar en Fotos",
+    files.length > 1 ? `${files.length} archivos` : "",
+    "btn-primary js-guardar-fotos",
+    (pulsado) => compartirYa(pulsado, files),
+  );
+  if (ancla.parentElement === fila) ancla.insertAdjacentElement("afterend", btn);
+  else fila.append(btn);
+  btn.focus();
+}
+
+function compartirYa(button, files) {
+  const original = [...button.childNodes].map((node) => node.cloneNode(true));
+  let promesa;
+  try {
+    promesa = navigator.share({ files });
+  } catch (e) {
+    descargarArchivos(files);
+    estado.textContent = files.length > 1 ? "Listo." : `Listo: ${files[0].name}`;
+    return;
+  }
+  button.disabled = true;
+  mensaje("");
+  Promise.resolve(promesa).then(() => {
+    estado.textContent = files.length > 1 ? "Listo para Fotos." : `Listo: ${files[0].name}`;
+    button.remove();
+  }).catch((error) => {
+    const nombre = error && error.name;
+    if (nombre === "AbortError") return;
+    if (nombre === "NotAllowedError") {
+      estado.textContent = "Pulsa Guardar en Fotos otra vez.";
+      return;
+    }
+    descargarArchivos(files);
+    estado.textContent = files.length > 1 ? "Listo." : `Listo: ${files[0].name}`;
+  }).finally(() => {
+    if (button.isConnected) {
+      button.disabled = false;
+      button.replaceChildren(...original);
+    }
+  });
+}
+
+function nombresUnicos(files) {
+  const vistos = new Map();
+  return files.map((file) => {
+    const usado = vistos.get(file.name) || 0;
+    vistos.set(file.name, usado + 1);
+    if (!usado) return file;
+    const punto = file.name.lastIndexOf(".");
+    const nombre = punto > 0
+      ? `${file.name.slice(0, punto)}-${usado + 1}${file.name.slice(punto)}`
+      : `${file.name}-${usado + 1}`;
+    return new File([file], nombre, { type: file.type });
+  });
+}
+
+async function intentarCompartir(ancla, files) {
+  const utiles = files.filter((file) => file.type.startsWith("image/") || file.type === "video/mp4");
+  if (!utiles.length || esAndroid() || !esMovil() || !puedeCompartirArchivos(utiles)) return "download";
+  try {
+    await navigator.share({ files: utiles });
+    return "shared";
+  } catch (error) {
+    const nombre = error && error.name;
+    if (nombre === "AbortError") return "cancel";
+    if (nombre === "NotAllowedError") {
+      mostrarGuardarEnFotos(ancla, utiles);
+      return "pending";
+    }
+    return "download";
+  }
+}
+
 async function bajar(button, url, kind, extra) {
   const original = [...button.childNodes].map((node) => node.cloneNode(true));
   button.disabled = true;
   button.textContent = "Descargando…";
   mensaje("");
   try {
-    const id = await crearTrabajo({
-      op: "download",
-      url,
-      kind,
-      index: extra?.index ?? 0,
-      variant: extra?.variant || "best",
-    });
-    const tarea = await esperar(id);
-    if (tarea.status === "error") throw new Error(tarea.error || "No se pudo descargar.");
-    const respuesta = await fetch(`/api/jobs/${encodeURIComponent(id)}/file`);
-    const tipo = respuesta.headers.get("content-type") || "";
-    if (!respuesta.ok || tipo.includes("application/json")) {
-      const data = await respuesta.json().catch(() => ({}));
-      throw new Error(data.error || "No se pudo descargar.");
+    const file = await pedirArchivo(url, kind, extra);
+    if (kind === "video" || kind === "image") {
+      const resultado = await intentarCompartir(button, [file]);
+      if (resultado === "shared") {
+        estado.textContent = `Listo: ${file.name}`;
+        return;
+      }
+      if (resultado === "cancel" || resultado === "pending") {
+        if (resultado === "pending") estado.textContent = "Pulsa Guardar en Fotos.";
+        return;
+      }
     }
-    const blob = await respuesta.blob();
-    const nombre = nombreDe(respuesta.headers.get("content-disposition"), extra?.nombre || "vayl");
-    const ancla = document.createElement("a");
-    ancla.href = URL.createObjectURL(blob);
-    ancla.download = nombre;
-    document.body.append(ancla);
-    ancla.click();
-    ancla.remove();
-    setTimeout(() => URL.revokeObjectURL(ancla.href), 1500);
-    estado.textContent = `Listo: ${nombre}`;
+    descargarArchivo(file);
+    estado.textContent = `Listo: ${file.name}`;
+  } catch (error) {
+    mensaje(error.message || "No se pudo descargar.");
+  } finally {
+    button.disabled = false;
+    button.replaceChildren(...original);
+  }
+}
+
+function etiquetaCarrusel(item, clips) {
+  const fotos = item.images?.length || 0;
+  const videos = clips.length;
+  if (fotos && videos) return `${fotos + videos} archivos`;
+  if (fotos) return `${fotos} fotos`;
+  return `${videos} videos`;
+}
+
+async function guardarTodo(button, item, clips) {
+  const original = [...button.childNodes].map((node) => node.cloneNode(true));
+  button.disabled = true;
+  button.textContent = "Descargando…";
+  mensaje("");
+  try {
+    const files = [];
+    const imagenes = item.images || [];
+    if (imagenes.length) {
+      estado.textContent = "Preparando las fotos…";
+      const zip = await pedirArchivo(item.url, "zip", { nombre: `${item.filename}_fotos.zip` });
+      try {
+        files.push(...leerZip(await zip.arrayBuffer()));
+      } catch (e) {
+        for (let i = 0; i < imagenes.length; i += 1) {
+          const image = imagenes[i];
+          estado.textContent = `Foto ${i + 1} de ${imagenes.length}…`;
+          files.push(await pedirArchivo(item.url, "image", {
+            index: image.index ?? i,
+            nombre: `${item.filename}_${String((image.index ?? i) + 1).padStart(2, "0")}.jpg`,
+          }));
+        }
+      }
+    }
+    const incluirVideos = clips.length > 1 || (clips.length >= 1 && imagenes.length > 0);
+    if (incluirVideos) {
+      for (let i = 0; i < clips.length; i += 1) {
+        estado.textContent = `Video ${i + 1} de ${clips.length}…`;
+        files.push(await pedirArchivo(item.url, "video", {
+          index: clips[i].index ?? i,
+          variant: "best",
+          nombre: `${item.filename}${clips.length > 1 ? `_${i + 1}` : ""}.mp4`,
+        }));
+      }
+    }
+    if (!files.length) throw new Error("No hay archivos para guardar.");
+    const resultado = await intentarCompartir(button, nombresUnicos(files));
+    if (resultado === "shared") {
+      estado.textContent = "Listo para Fotos.";
+      return;
+    }
+    if (resultado === "cancel" || resultado === "pending") {
+      if (resultado === "pending") estado.textContent = "Pulsa Guardar en Fotos.";
+      return;
+    }
+    descargarArchivos(files);
+    estado.textContent = "Listo.";
   } catch (error) {
     mensaje(error.message || "No se pudo descargar.");
   } finally {
@@ -406,6 +719,12 @@ function ficha(item) {
       bajar(btn, item.url, "video", { variant: "compat", nombre: `${item.filename}.mp4` });
     }));
   }
+  const totalMedios = (item.images?.length || 0) + clips.length;
+  if (totalMedios > 1 && puedeCompartirVarios()) {
+    row.append(boton("Guardar todo en Fotos", etiquetaCarrusel(item, clips), "btn-good", (btn) => {
+      guardarTodo(btn, item, clips);
+    }));
+  }
   if (item.images?.length) {
     row.append(boton("Todas las fotos (ZIP)", `${item.imageCount} archivos`, clips.length ? "btn-ghost" : "btn-primary", (btn) => {
       bajar(btn, item.url, "zip", { nombre: `${item.filename}_fotos.zip` });
@@ -417,6 +736,12 @@ function ficha(item) {
     }));
   }
   if (row.childNodes.length) body.append(row);
+  if (esIOS() && puedeCompartirAlguno() && (clips.length || item.images?.length)) {
+    const pistaFotos = document.createElement("p");
+    pistaFotos.className = "note";
+    pistaFotos.textContent = PISTA_FOTOS;
+    body.append(pistaFotos);
+  }
   if (item.platform === "tiktok" && item.video) {
     const note = document.createElement("p");
     note.className = "note";

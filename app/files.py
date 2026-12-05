@@ -54,11 +54,54 @@ def _video_file(url: str, dest: Path, index: int, variant: str) -> Item:
     return item
 
 
+def _is_mp4(path: Path) -> bool:
+    try:
+        head = path.read_bytes()[:32]
+    except OSError:
+        return False
+    return len(head) >= 12 and b"ftyp" in head
+
+
+def _ffmpeg_mp4(source: Path, dest: Path, transcode: bool) -> bool:
+    if dest.exists():
+        dest.unlink()
+    cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(source)]
+    if transcode:
+        cmd += ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k"]
+    else:
+        cmd += ["-c", "copy"]
+    cmd += ["-movflags", "+faststart", str(dest)]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, timeout=600, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return proc.returncode == 0 and dest.exists() and dest.stat().st_size > 0 and _is_mp4(dest)
+
+
+def _ensure_mp4(path: Path) -> None:
+    """Deja el contenedor en MP4. Un H.265 que ya es MP4 no se recodifica."""
+    if not path.exists() or _is_mp4(path):
+        return
+    if not shutil.which("ffmpeg"):
+        log.info("el video no es mp4 y no hay ffmpeg")
+        return
+    dest = path.with_name(f"{path.stem}-ios.mp4")
+    try:
+        if not _ffmpeg_mp4(path, dest, transcode=False) and not _ffmpeg_mp4(path, dest, transcode=True):
+            log.info("ffmpeg no pudo pasar el video a mp4")
+            return
+        dest.replace(path)
+    finally:
+        if dest.exists():
+            dest.unlink(missing_ok=True)
+
+
 def materialize(url: str, kind: str, index: int, variant: str, directory: Path) -> tuple[Path, str, str]:
     directory.mkdir(parents=True, exist_ok=True)
     if kind == "video":
         dest = directory / "video.mp4"
         item = _video_file(url, dest, index, variant)
+        _ensure_mp4(dest)
         return dest, f"{item.public['filename']}.mp4", "video/mp4"
 
     item = describe(url)
