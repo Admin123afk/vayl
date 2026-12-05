@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Descarga videos y fotos públicas de TikTok, X e Instagram. En TikTok, sin la marca de agua.">
+  <meta name="theme-color" content="#000000">
+  <meta property="og:title" content="Vayl">
+  <meta property="og:description" content="Videos y fotos públicas de TikTok, X e Instagram. En TikTok, sin la marca de agua.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="/static/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <title>Vayl — TikTok, X e Instagram</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/static/icons/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+  <link rel="manifest" href="/static/site.webmanifest">
+  <link rel="stylesheet" href="/static/styles.css">
+  <script>
+    try {
+      var tema = localStorage.getItem("vayl-tema") || localStorage.getItem("nitido-tema");
+      document.documentElement.dataset.theme = tema === "light" ? "light" : "dark";
+    } catch (e) {
+      document.documentElement.dataset.theme = "dark";
+    }
+  </script>
+</head>
+<body>
+  <div class="glow" aria-hidden="true"></div>
+  <div class="page">
+    <header class="top">
+      <a class="brand" href="#inicio">
+        <img src="/static/logo.svg" width="44" height="44" alt="">
+        <span class="brand-name">Vayl<span>sin la marca</span></span>
+      </a>
+      <button type="button" class="theme" id="tema" aria-pressed="true">
+        <span class="theme-icon" aria-hidden="true"></span>
+        <span class="theme-label">Tema claro</span>
+      </button>
+    </header>
+
+    <main id="inicio">
+      <section class="hero">
+        <p class="eyebrow">Uso personal</p>
+        <h1>Pega el enlace. Baja el archivo.</h1>
+        <p class="lead">TikTok, X e Instagram. Ves la publicación y eliges: el video, cada foto, todas en un ZIP o solo el audio. En TikTok, el video sale sin la marca de agua.</p>
+        <ul class="plats" aria-label="Plataformas">
+          <li>TikTok</li>
+          <li>X</li>
+          <li>Instagram</li>
+        </ul>
+      </section>
+
+      <section class="composer" aria-labelledby="titulo-form">
+        <div class="composer-head">
+          <h2 id="titulo-form">Enlace</h2>
+          <div class="switch" role="tablist" aria-label="Cantidad de enlaces">
+            <button type="button" class="switch-btn is-on" id="modo-uno" role="tab" aria-selected="true">Un enlace</button>
+            <button type="button" class="switch-btn" id="modo-lote" role="tab" aria-selected="false">Varios</button>
+          </div>
+        </div>
+        <form id="form">
+          <label class="sr" id="etiqueta" for="enlace">Enlace de TikTok, X o Instagram</label>
+          <div class="field">
+            <input id="enlace" name="enlace" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://www.tiktok.com/…  ·  x.com/…/status/…  ·  instagram.com/p/…">
+            <textarea id="lote" hidden rows="5" placeholder="Un enlace por línea&#10;https://x.com/usuario/status/…&#10;https://www.instagram.com/reel/…&#10;https://www.tiktok.com/@usuario/photo/…"></textarea>
+            <button type="button" class="btn btn-ghost" id="pegar">Pegar</button>
+          </div>
+          <div id="turnstile" class="turnstile" hidden></div>
+          <div class="actions">
+            <button type="submit" class="btn btn-primary" id="preparar">Preparar</button>
+            <p class="hint" id="pista">Sirven TikTok, X (x.com o twitter.com) e Instagram.</p>
+          </div>
+        </form>
+      </section>
+
+      <p class="status" id="estado" role="status" aria-live="polite"></p>
+      <div id="aviso" role="alert"></div>
+      <section id="resultados" class="results" aria-live="polite"></section>
+
+      <section class="history" aria-labelledby="titulo-historial">
+        <div class="history-head">
+          <h2 id="titulo-historial">En este navegador</h2>
+          <button type="button" class="text-btn" id="borrar-historial" hidden>Borrar historial</button>
+        </div>
+        <div id="historial"></div>
+      </section>
+
+      <section class="notes">
+        <h2>Cómo va</h2>
+        <ol>
+          <li>Abre la publicación y copia su enlace. También valen los cortos de vm.tiktok.com y vt.tiktok.com.</li>
+          <li>Pégalo aquí y pulsa Preparar. Verás la plataforma, el autor y el texto.</li>
+          <li>Descarga el video, cada foto, todas en un ZIP o el MP3.</li>
+        </ol>
+        <p>En TikTok se pide el archivo con el que se reproduce el video, no el que lleva la marca de agua encima. Si solo existe la copia marcada, no la bajamos. Los textos que puso quien creó el video siguen en el archivo.</p>
+        <p>En X, las fotos salen en el tamaño original y los GIF como MP4. En Instagram, las fotos, los carruseles y los reels públicos. Si una red pide iniciar sesión, Vayl lo dice: un cookies.txt es opcional y no hace falta para lo que ya es público.</p>
+        <p>Es para uso personal. No vuelvas a publicar el trabajo de otra persona como si fuera tuyo.</p>
+      </section>
+    </main>
+    <footer class="foot">
+      <a href="/terminos">Términos</a>
+      <a href="/privacidad">Privacidad</a>
+      <a href="/retiro">Retirar un contenido</a>
+    </footer>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

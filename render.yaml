@@ -1,0 +1,27 @@
+# Blueprint de Render. Un solo servicio web en el plan gratis:
+# las tareas se hacen en el mismo proceso (VAYL_QUEUE=inline).
+# El plan gratis no incluye workers de fondo. Caddy no se usa aquí.
+services:
+  - type: web
+    name: vayl
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: VAYL_QUEUE
+        value: inline
+      - key: WEB_CONCURRENCY
+        value: "1"
+      - key: VAYL_SECRET
+        generateValue: true
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: vayl-redis
+          property: connectionString
+
+  - type: keyvalue
+    name: vayl-redis
+    plan: free
+    ipAllowList: []
+    maxmemoryPolicy: allkeys-lru

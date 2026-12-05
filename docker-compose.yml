@@ -1,0 +1,79 @@
+# VPS. Caddy solo entra con: docker compose --profile https up -d
+# En Render no se usa este archivo: el blueprint es render.yaml.
+services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+    restart: unless-stopped
+
+  app:
+    build: .
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      VAYL_QUEUE: rq
+      PORT: "8000"
+      VAYL_TMP: /tmp/vayl
+      VAYL_PYUPDATES: /opt/pyupdates
+      PYTHONPATH: /opt/pyupdates
+    volumes:
+      - tmp:/tmp/vayl
+      - pyupdates:/opt/pyupdates
+    ports:
+      - "8000:8000"
+    depends_on:
+      - redis
+    restart: unless-stopped
+
+  worker:
+    build: .
+    command: ["python", "-m", "app.worker"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      VAYL_QUEUE: rq
+      VAYL_TMP: /tmp/vayl
+      VAYL_PYUPDATES: /opt/pyupdates
+      PYTHONPATH: /opt/pyupdates
+    volumes:
+      - tmp:/tmp/vayl
+      - pyupdates:/opt/pyupdates
+    depends_on:
+      - redis
+    restart: unless-stopped
+
+  updater:
+    build: .
+    command: ["python", "-m", "app.updater"]
+    environment:
+      VAYL_PYUPDATES: /opt/pyupdates
+      PYTHONPATH: /opt/pyupdates
+    volumes:
+      - pyupdates:/opt/pyupdates
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["https"]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+      - caddy-config:/config
+    depends_on:
+      - app
+    restart: unless-stopped
+
+volumes:
+  tmp:
+  pyupdates:
+  caddy:
+  caddy-config:

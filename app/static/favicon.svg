@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Vayl">
+  <defs>
+    <linearGradient id="glass" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.34"/>
+      <stop offset="0.45" stop-color="#ffffff" stop-opacity="0.1"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.04"/>
+    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="2.4" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <rect width="64" height="64" fill="#000000"/>
+  <ellipse cx="32" cy="48" rx="18" ry="9" fill="#1d9bf0" opacity="0.72" filter="url(#glow)"/>
+  <rect x="3.5" y="3.5" width="57" height="57" rx="16" fill="url(#glass)" stroke="#ffffff" stroke-opacity="0.42" stroke-width="1.25"/>
+  <path fill="#ffffff" d="M15.5 14.5h8.1L32 33.6 40.4 14.5h8.1L35.2 40.2H41L32 51.6 23 40.2h5.8z"/>
+</svg>

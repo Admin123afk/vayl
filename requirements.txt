@@ -1,0 +1,11 @@
+# Mínimos a propósito: TikTok cambia seguido y conviene poder subir
+# yt-dlp y gallery-dl sin pelear con un candado exacto.
+#   pip install -U yt-dlp gallery-dl curl-cffi
+fastapi>=0.115.6
+uvicorn[standard]>=0.32.0
+yt-dlp>=2025.10.14
+gallery-dl>=1.30.2
+curl-cffi>=0.10.0
+gunicorn>=23.0.0
+redis>=5.2.0
+rq>=2.1.0
