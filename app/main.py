@@ -26,7 +26,18 @@ from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 
 from app.errors import AppError
-from app.extract import Item, describe, fetch_bytes, image_meta, media_host_ok, parse_batch, save_video
+from app.extract import (
+    Item,
+    clean_url,
+    describe,
+    fetch_bytes,
+    image_meta,
+    media_host_ok,
+    parse_batch,
+    platform_of,
+    save_video,
+)
+from app.social import download_item_video
 from app.names import content_disposition
 
 log = logging.getLogger("nitido")
@@ -113,7 +124,7 @@ def present(item: Item) -> dict:
             "index": index,
             "width": image.get("width"),
             "height": image.get("height"),
-            "src": "/api/media?token=" + _sign(image["url"]),
+            "src": "/api/media?token=" + _sign(image.get("preview") or image["url"]),
         }
         for index, image in enumerate(item.images)
         if image.get("url") and media_host_ok(image["url"])
@@ -139,7 +150,7 @@ def _to_mp3(source: Path, dest: Path) -> None:
             str(dest),
         ],
         capture_output=True,
-        timeout=180,
+        timeout=600,
         check=False,
     )
     if proc.returncode != 0 or not dest.exists() or dest.stat().st_size < 1000:
@@ -147,12 +158,20 @@ def _to_mp3(source: Path, dest: Path) -> None:
         raise AppError("No se pudo convertir el audio a MP3.", 502, "audio")
 
 
+def _video_file(url: str, dest: Path, index: int, variant: str) -> Item:
+    if platform_of(clean_url(url)) == "tiktok":
+        return save_video(url, dest, variant=variant)
+    item = describe(url)
+    download_item_video(item, index, dest)
+    return item
+
+
 def _download_sync(url: str, kind: str, index: int, variant: str) -> Response:
     if kind == "video":
         tmp = tempfile.mkdtemp(prefix="nitido-")
         try:
             dest = Path(tmp) / "video.mp4"
-            item = save_video(url, dest, variant=variant)
+            item = _video_file(url, dest, index, variant)
             filename = f"{item.public['filename']}.mp4"
             return FileResponse(
                 dest,
@@ -166,25 +185,24 @@ def _download_sync(url: str, kind: str, index: int, variant: str) -> Response:
 
     item = describe(url)
     stem = item.public.get("filename") or "nitido"
-    kind_of = item.public.get("kind")
 
     if kind == "image":
-        if kind_of != "photo":
-            raise AppError("Esta publicación no es un carrusel de fotos.", 400, "kind")
+        if not item.images:
+            raise AppError("Esta publicación no tiene fotos.", 400, "kind")
         if index < 0 or index >= len(item.images):
-            raise AppError("Esa foto no está en el carrusel.", 404, "index")
-        data, header = fetch_bytes(item.images[index]["url"], 25_000_000)
+            raise AppError("Esa foto no está en la publicación.", 404, "index")
+        data, header = fetch_bytes(item.images[index]["url"], 40_000_000)
         ctype, ext = image_meta(data, header)
         name = f"{stem}_{index + 1:02d}.{ext}"
         return Response(data, media_type=ctype, headers={"Content-Disposition": content_disposition(name)})
 
     if kind == "zip":
-        if kind_of != "photo" or not item.images:
+        if not item.images:
             raise AppError("No hay fotos que comprimir en esta publicación.", 400, "kind")
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_STORED) as archive:
             for position, image in enumerate(item.images, start=1):
-                data, header = fetch_bytes(image["url"], 25_000_000)
+                data, header = fetch_bytes(image["url"], 40_000_000)
                 _ctype, ext = image_meta(data, header)
                 archive.writestr(f"{stem}_{position:02d}.{ext}", data)
         name = f"{stem}_fotos.zip"
@@ -198,17 +216,17 @@ def _download_sync(url: str, kind: str, index: int, variant: str) -> Response:
         tmp = tempfile.mkdtemp(prefix="nitido-")
         try:
             mp3 = Path(tmp) / "audio.mp3"
-            if kind_of == "photo":
-                if not item.audio_url:
-                    raise AppError("Este carrusel no trae audio.", 404, "noaudio")
+            if item.audio_url and not item.videos:
                 data, _header = fetch_bytes(item.audio_url, 30_000_000)
                 source = Path(tmp) / "origen.bin"
                 source.write_bytes(data)
                 _to_mp3(source, mp3)
-            else:
+            elif item.public.get("hasAudio"):
                 source = Path(tmp) / "video.mp4"
-                save_video(url, source, variant=variant if variant == "compat" else "best")
+                _video_file(url, source, 0, variant if variant == "compat" else "best")
                 _to_mp3(source, mp3)
+            else:
+                raise AppError("Esta publicación no trae audio.", 404, "noaudio")
             return FileResponse(
                 mp3,
                 media_type="audio/mpeg",
@@ -295,7 +313,7 @@ async def download(
 @app.get("/api/media")
 async def media(token: str = Query(..., min_length=8)) -> Response:
     url = _unsign(token)
-    data, header = await asyncio.to_thread(fetch_bytes, url, 8_000_000)
+    data, header = await asyncio.to_thread(fetch_bytes, url, 20_000_000)
     ctype, _ext = image_meta(data, header)
     if not ctype.startswith("image/") and "audio" not in header and "video" not in header:
         ctype = header or "application/octet-stream"

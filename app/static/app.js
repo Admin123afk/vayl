@@ -54,6 +54,7 @@ function guardarHistoria(item) {
   lista.unshift({
     url: item.url,
     kind: item.kind,
+    platform: item.platform || "",
     username: item.author?.username || "",
     nickname: item.author?.nickname || "",
     caption: recortar(item.caption || "", 140),
@@ -83,7 +84,8 @@ function pintarHistoria() {
     btn.className = "history-item";
     const pill = document.createElement("span");
     pill.className = "pill";
-    pill.textContent = row.kind === "photo" ? "Fotos" : "Video";
+    const tipo = row.kind === "photo" ? "Fotos" : row.kind === "mixed" ? "Media" : "Video";
+    pill.textContent = row.platform ? `${nombrePlataforma(row.platform)} · ${tipo}` : tipo;
     const strong = document.createElement("strong");
     strong.textContent = row.username ? `@${row.username}` : (row.nickname || "Publicación");
     const span = document.createElement("span");
@@ -109,11 +111,18 @@ function aplicarModo() {
   modoLote.setAttribute("aria-selected", loteOn ? "true" : "false");
   enlace.hidden = loteOn;
   lote.hidden = !loteOn;
-  etiqueta.textContent = loteOn ? "Enlaces de TikTok, uno por línea" : "Enlace de TikTok";
+  etiqueta.textContent = loteOn ? "Enlaces, uno por línea" : "Enlace de TikTok, X o Instagram";
   etiqueta.htmlFor = loteOn ? "lote" : "enlace";
   pista.textContent = loteOn
     ? "Un enlace por línea. Máximo 8. Los que fallen no tiran al resto."
-    : "Sirven tiktok.com, vm.tiktok.com y vt.tiktok.com.";
+    : "Sirven TikTok, X (x.com o twitter.com) e Instagram.";
+}
+
+function nombrePlataforma(platform) {
+  if (platform === "x") return "X";
+  if (platform === "instagram") return "Instagram";
+  if (platform === "tiktok") return "TikTok";
+  return "";
 }
 
 function mensaje(texto) {
@@ -204,10 +213,13 @@ function boton(texto, sub, clase, onClick) {
   return btn;
 }
 
-function calidad(fmt) {
+function calidad(fmt, platform) {
   if (!fmt) return "";
   const p = fmt.quality ? `${fmt.quality}p` : (fmt.height ? `${fmt.width}×${fmt.height}` : "video");
-  return `${p} · ${fmt.vcodec || "video"} · sin marca`;
+  const codec = fmt.vcodec ? ` · ${fmt.vcodec}` : "";
+  if (fmt.gif) return "GIF en MP4";
+  if (platform === "tiktok") return `${p}${codec} · sin marca`;
+  return `${p}${codec}`;
 }
 
 function metaLista(item) {
@@ -221,7 +233,8 @@ function metaLista(item) {
   if (vistas) bits.push(`${vistas} reproducciones`);
   if (likes) bits.push(`${likes} me gusta`);
   if (comentarios) bits.push(`${comentarios} comentarios`);
-  if (item.kind === "photo") bits.push(`${item.imageCount} fotos`);
+  if (item.imageCount) bits.push(`${item.imageCount} fotos`);
+  if (item.gif) bits.push("GIF");
   if (item.music?.title) {
     const autor = item.music.author ? ` · ${item.music.author}` : "";
     bits.push(`Sonido: ${item.music.title}${autor}`);
@@ -245,14 +258,14 @@ function marco(item) {
     img.addEventListener("error", () => {
       const hueco = document.createElement("div");
       hueco.className = "placeholder";
-      hueco.textContent = item.kind === "photo" ? "Carrusel" : "Video";
+      hueco.textContent = item.kind === "photo" ? "Fotos" : "Video";
       frame.replaceChildren(hueco);
     });
     frame.append(img);
   } else {
     const hueco = document.createElement("div");
     hueco.className = "placeholder";
-    hueco.textContent = item.kind === "photo" ? "Carrusel" : "Video";
+    hueco.textContent = item.kind === "photo" ? "Fotos" : "Video";
     frame.append(hueco);
   }
   const tiempo = duracion(item.duration);
@@ -289,13 +302,21 @@ function ficha(item) {
     who.append(fallback);
   }
   const names = document.createElement("div");
+  names.className = "who-text";
   const handle = document.createElement("p");
   handle.className = "handle";
-  handle.textContent = item.author?.username ? `@${item.author.username}` : "TikTok";
+  handle.textContent = item.author?.username ? `@${item.author.username}` : (nombrePlataforma(item.platform) || "Publicación");
   const nick = document.createElement("p");
   nick.className = "nick";
   nick.textContent = item.author?.nickname || "";
   names.append(handle, nick);
+  const plataforma = nombrePlataforma(item.platform);
+  if (plataforma) {
+    const plat = document.createElement("span");
+    plat.className = `plat plat-${item.platform || "tiktok"}`;
+    plat.textContent = plataforma;
+    names.append(plat);
+  }
   who.append(names);
 
   const caption = document.createElement("p");
@@ -319,39 +340,55 @@ function ficha(item) {
 
   const row = document.createElement("div");
   row.className = "btn-row";
-  if (item.kind === "video" && item.video) {
-    row.append(boton("Descargar video", calidad(item.video), "btn-primary", (btn) => {
-      bajar(btn, item.url, "video", { variant: "best", nombre: `${item.filename}.mp4` });
+  const clips = item.clips?.length
+    ? item.clips
+    : (item.video ? [{ ...item.video, index: 0 }] : []);
+  clips.forEach((clip, posicion) => {
+    const titulo = clip.gif
+      ? "Descargar GIF"
+      : (clips.length > 1 ? `Video ${posicion + 1}` : "Descargar video");
+    const clase = posicion === 0 ? "btn-primary" : "btn-ghost";
+    row.append(boton(titulo, calidad(clip, item.platform), clase, (btn) => {
+      bajar(btn, item.url, "video", {
+        index: clip.index ?? posicion,
+        variant: "best",
+        nombre: `${item.filename}.mp4`,
+      });
     }));
-    if (item.compat) {
-      row.append(boton("Versión compatible", calidad(item.compat), "btn-ghost", (btn) => {
-        bajar(btn, item.url, "video", { variant: "compat", nombre: `${item.filename}.mp4` });
-      }));
-    }
-    row.append(boton("Solo audio (MP3)", "La pista del video", "btn-good", (btn) => {
+  });
+  if (item.compat) {
+    row.append(boton("Versión compatible", calidad(item.compat, item.platform), "btn-ghost", (btn) => {
+      bajar(btn, item.url, "video", { variant: "compat", nombre: `${item.filename}.mp4` });
+    }));
+  }
+  if (item.images?.length) {
+    row.append(boton("Todas las fotos (ZIP)", `${item.imageCount} archivos`, clips.length ? "btn-ghost" : "btn-primary", (btn) => {
+      bajar(btn, item.url, "zip", { nombre: `${item.filename}_fotos.zip` });
+    }));
+  }
+  if (item.hasAudio) {
+    row.append(boton("Solo audio (MP3)", item.music?.title || "La pista", "btn-good", (btn) => {
       bajar(btn, item.url, "audio", { nombre: `${item.filename}.mp3` });
     }));
+  }
+  if (row.childNodes.length) body.append(row);
+  if (item.platform === "tiktok" && item.video) {
     const note = document.createElement("p");
     note.className = "note";
     note.textContent = item.video.vcodec === "H.265"
       ? "La mejor copia es H.265: se ve más nítida y pesa menos. El móvil y VLC la abren. Si tu programa no puede, usa la versión compatible."
       : "Esta es la copia de reproducción, sin la marca de agua que TikTok añade al botón de descarga oficial.";
-    body.append(row, note);
-  } else if (item.kind === "photo") {
-    row.append(boton("Todas las fotos (ZIP)", `${item.imageCount} archivos`, "btn-primary", (btn) => {
-      bajar(btn, item.url, "zip", { nombre: `${item.filename}_fotos.zip` });
-    }));
-    if (item.hasAudio) {
-      row.append(boton("Audio (MP3)", item.music?.title || "Sonido del carrusel", "btn-good", (btn) => {
-        bajar(btn, item.url, "audio", { nombre: `${item.filename}.mp3` });
-      }));
-    }
-    body.append(row);
+    body.append(note);
+  } else if (item.platform === "x" && item.images?.length) {
+    const note = document.createElement("p");
+    note.className = "note";
+    note.textContent = "Las fotos se bajan en el tamaño original que guarda X.";
+    body.append(note);
   }
 
   card.append(frame, body);
 
-  if (item.kind === "photo" && item.images?.length) {
+  if (item.images?.length) {
     const gallery = document.createElement("div");
     gallery.className = "gallery";
     item.images.forEach((image, i) => {
@@ -417,7 +454,7 @@ async function prepararEnlaces(lineas) {
         resultados.append(fichaError(row.url || "", row.error || "No se pudo leer ese enlace."));
       }
     }
-    if (!lista.length) mensaje("TikTok no devolvió nada. Inténtalo de nuevo.");
+    if (!lista.length) mensaje("No hubo respuesta. Inténtalo de nuevo.");
     estado.textContent = bien
       ? (bien === 1 ? "Listo para descargar." : `${bien} publicaciones listas.`)
       : "";
@@ -483,6 +520,6 @@ lote.addEventListener("keydown", (event) => {
   }
 });
 
-pintarTema(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
+pintarTema(document.documentElement.dataset.theme === "light" ? "light" : "dark");
 aplicarModo();
 pintarHistoria();

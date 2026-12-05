@@ -1,8 +1,9 @@
-"""Lee publicaciones públicas de TikTok.
+"""Lee publicaciones públicas de TikTok, X e Instagram.
 
-Los videos se piden a yt-dlp y se queda el formato de reproducción
-(el que no lleva la marca de agua que TikTok quema en download_addr).
-Los carruseles de fotos los lee gallery-dl, que sí entiende /photo/.
+En TikTok, los videos se piden a yt-dlp y se queda el formato de
+reproducción (el que no lleva la marca de agua de download_addr).
+Los carruseles de fotos los lee gallery-dl. X e Instagram viven en
+app.social: fotos, video y GIF, sin pedir una sesión.
 """
 
 from __future__ import annotations
@@ -49,20 +50,50 @@ _MEDIA_SUFFIXES = (
     ".ibyteimg.com",
     ".ibytedtos.com",
     ".tiktokrow-cdn.com",
+    ".twimg.com",
+    ".cdninstagram.com",
+    ".fbcdn.net",
 )
 
+_COOKIE_ENV = {
+    "tiktok": "TIKTOK_COOKIEFILE",
+    "x": "X_COOKIEFILE",
+    "instagram": "INSTAGRAM_COOKIEFILE",
+}
 
-def _configure_gallery() -> None:
+
+def cookiefile(platform: str) -> str | None:
+    """Ruta opcional a un cookies.txt. Nunca es obligatoria."""
+    names = [name for name in (_COOKIE_ENV.get(platform), "NITIDO_COOKIEFILE") if name]
+    seen: set[str] = set()
+    for name in names:
+        if name in seen:
+            continue
+        seen.add(name)
+        path = os.environ.get(name, "").strip()
+        if not path:
+            continue
+        if Path(path).is_file():
+            return path
+        log.warning("%s no existe", name)
+    return None
+
+
+def refresh_gallery(platform: str) -> None:
     import gallery_dl.config
 
     gallery_dl.config.set(("extractor", "tiktok"), "videos", False)
     gallery_dl.config.set(("extractor", "tiktok"), "audio", True)
-    cookie = os.environ.get("TIKTOK_COOKIEFILE", "").strip()
-    if cookie and Path(cookie).is_file():
-        gallery_dl.config.set(("extractor",), "cookies", cookie)
+    gallery_dl.config.set(("extractor", "twitter"), "size", ["orig"])
+    gallery_dl.config.set(("extractor", "twitter"), "quoted", False)
+    gallery_dl.config.set(("extractor", "twitter"), "retweets", False)
+    category = {"x": "twitter", "instagram": "instagram"}.get(platform, platform)
+    path = cookiefile(platform)
+    if path:
+        gallery_dl.config.set(("extractor", category), "cookies", path)
 
 
-_configure_gallery()
+refresh_gallery("tiktok")
 
 
 @dataclass
@@ -72,6 +103,7 @@ class Item:
     thumb_url: str | None = None
     avatar_url: str | None = None
     images: list[dict] = field(default_factory=list)
+    videos: list[dict] = field(default_factory=list)
     audio_url: str | None = None
 
 
@@ -82,14 +114,35 @@ def host_is_tiktok(host: str | None) -> bool:
         or host.endswith(".tiktok.com")
         or host == "tiktokv.com"
         or host.endswith(".tiktokv.com")
+        or host in {"vm.tiktok.com", "vt.tiktok.com"}
     )
+
+
+def platform_of(url: str) -> str:
+    host = (urlparse(url).hostname or "").lower().strip(".")
+    if host_is_tiktok(host):
+        return "tiktok"
+    if host in {"x.com", "twitter.com"} or host.endswith(".x.com") or host.endswith(".twitter.com"):
+        return "x"
+    if host == "instagram.com" or host.endswith(".instagram.com"):
+        return "instagram"
+    return ""
 
 
 def media_host_ok(url: str) -> bool:
     host = (urlparse(url).hostname or "").lower()
-    if host in {"tiktok.com", "tiktokcdn.com", "tiktokv.com"}:
+    if host in {"tiktok.com", "tiktokcdn.com", "tiktokv.com", "twimg.com"}:
         return True
     return any(host.endswith(suffix) for suffix in _MEDIA_SUFFIXES)
+
+
+def referer_for(url: str) -> str:
+    host = (urlparse(url).hostname or "").lower()
+    if host.endswith(".twimg.com") or host in {"x.com", "twitter.com"} or host.endswith(".x.com"):
+        return "https://x.com/"
+    if "instagram" in host or host.endswith(".fbcdn.net"):
+        return "https://www.instagram.com/"
+    return "https://www.tiktok.com/"
 
 
 def is_short(url: str) -> bool:
@@ -109,13 +162,15 @@ def clean_url(raw: str) -> str:
         text = found.group(0)
     else:
         bare = re.search(
-            r"(?:(?:vm|vt|www|m)\.)?tiktok(?:v)?\.com/[^\s<>\"']+",
+            r"(?:(?:vm|vt|www|m|mobile)\.)?"
+            r"(?:tiktok(?:v)?\.com|x\.com|twitter\.com|instagram\.com)"
+            r"/[^\s<>\"']+",
             text,
             re.I,
         )
         if not bare:
             raise AppError(
-                "Ese texto no lleva un enlace de TikTok. Pega la dirección completa.",
+                "Ese texto no lleva un enlace. Pega una dirección de TikTok, X o Instagram.",
                 400,
                 "invalid",
             )
@@ -129,9 +184,9 @@ def clean_url(raw: str) -> str:
     parsed = urlparse(text)
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
         raise AppError("Ese enlace no se puede leer. Copia la dirección completa.", 400, "invalid")
-    if not host_is_tiktok(parsed.hostname):
+    if not platform_of(text):
         raise AppError(
-            "Ese enlace no es de TikTok. Usa uno de tiktok.com, vm.tiktok.com o vt.tiktok.com.",
+            "Ese enlace no es de TikTok, X ni Instagram.",
             400,
             "invalid",
         )
@@ -164,6 +219,23 @@ def parse_batch(chunks: list[str] | None, single: str | None, limit: int = 8) ->
 
 def assert_post_url(url: str) -> None:
     path = urlparse(url).path or ""
+    platform = platform_of(url)
+    if platform == "x":
+        if not re.search(r"/status/\d+", path):
+            raise AppError(
+                "Ese enlace no es una publicación de X. Abre el post y copia su enlace.",
+                400,
+                "invalid",
+            )
+        return
+    if platform == "instagram":
+        if not re.search(r"/(?:p|reel|reels|tv)/[^/?#]+", path):
+            raise AppError(
+                "Ese enlace no es una publicación de Instagram. Abre la foto, el carrusel o el reel y copia su enlace.",
+                400,
+                "invalid",
+            )
+        return
     if re.search(r"/live/?$", path):
         raise AppError("Las transmisiones en vivo no se pueden descargar.", 400, "live")
     if not re.search(r"/(?:video|photo)/\d+", path):
@@ -202,8 +274,9 @@ def expand_url(url: str) -> str:
     return final
 
 
-def translate_yt(exc: BaseException) -> AppError:
+def translate_yt(exc: BaseException, platform: str = "tiktok") -> AppError:
     low = str(exc).lower()
+    name = {"x": "X", "instagram": "Instagram"}.get(platform, "TikTok")
     if any(token in low for token in ("10216", "10222", "permission", "private", "friends only", "followers only")):
         return AppError(
             "Este contenido es privado o solo lo pueden ver algunas cuentas.",
@@ -211,10 +284,18 @@ def translate_yt(exc: BaseException) -> AppError:
             "private",
         )
     if "log in" in low or "login" in low or "logged-in" in low or "age-restricted" in low or "age restricted" in low:
+        if platform == "tiktok":
+            return AppError(
+                "TikTok pide una sesión o confirmación de edad para este video y no lo entrega.",
+                403,
+                "age",
+            )
+        env = "INSTAGRAM_COOKIEFILE" if platform == "instagram" else "X_COOKIEFILE"
         return AppError(
-            "TikTok pide una sesión o confirmación de edad para este video y no lo entrega.",
+            f"{name} pide iniciar sesión para esta publicación. "
+            f"Puedes apuntar {env} a un cookies.txt, pero no es obligatorio para el contenido público.",
             403,
-            "age",
+            "login",
         )
     if "not available in your country" in low or "geo-restricted" in low or "geo restricted" in low:
         return AppError(
@@ -223,6 +304,13 @@ def translate_yt(exc: BaseException) -> AppError:
             "region",
         )
     if "ip address is blocked" in low or "10204" in low:
+        if platform != "tiktok":
+            return AppError(
+                f"{name} no entrega esta publicación desde esta red. "
+                "Puede que la IP del servidor esté bloqueada. Prueba más tarde o desde casa.",
+                403,
+                "blocked",
+            )
         return AppError(
             "TikTok no entrega esta publicación desde aquí. Puede que se haya eliminado, que sea privada o que la IP esté bloqueada. Prueba con otro enlace o más tarde.",
             403,
@@ -230,19 +318,19 @@ def translate_yt(exc: BaseException) -> AppError:
         )
     if "429" in low or "too many requests" in low or "rate limit" in low or "rate-limit" in low:
         return AppError(
-            "TikTok está limitando las peticiones. Espera un minuto y vuelve a intentarlo.",
+            f"{name} está limitando las peticiones. Espera un minuto y vuelve a intentarlo.",
             429,
             "ratelimit",
         )
     if "timed out" in low or "timeout" in low or "unable to connect" in low:
         return AppError(
-            "TikTok no respondió a tiempo. Inténtalo de nuevo en unos segundos.",
+            f"{name} no respondió a tiempo. Inténtalo de nuevo en unos segundos.",
             504,
             "timeout",
         )
-    if "unsupported url" in low:
+    if "unsupported url" in low or "no video could be found" in low or "there is no video" in low:
         return AppError(
-            "Ese enlace no es un video ni un carrusel de TikTok.",
+            "Ese enlace no tiene un video que se pueda bajar.",
             400,
             "invalid",
         )
@@ -253,7 +341,7 @@ def translate_yt(exc: BaseException) -> AppError:
             "unavailable",
         )
     return AppError(
-        "No se pudo leer esa publicación. Inténtalo de nuevo en unos segundos.",
+        f"No se pudo leer esa publicación de {name}. Inténtalo de nuevo en unos segundos.",
         502,
         "extract",
     )
@@ -305,10 +393,14 @@ def split_formats(formats: list[dict]) -> tuple[dict | None, dict | None]:
 
 def codec_label(vcodec: str | None) -> str:
     value = (vcodec or "").lower()
-    if value in {"h265", "hevc", "bytevc1"}:
+    if value in {"h265", "hevc", "bytevc1"} or value.startswith("hvc") or value.startswith("hev"):
         return "H.265"
-    if value in {"h264", "avc1"}:
+    if value in {"h264", "avc1"} or value.startswith("avc"):
         return "H.264"
+    if value.startswith("vp09") or value.startswith("vp9"):
+        return "VP9"
+    if value.startswith("av01") or value == "av1":
+        return "AV1"
     return vcodec or ""
 
 
@@ -319,7 +411,7 @@ def quality_p(fmt: dict) -> int | None:
     return min(sides)
 
 
-def ydl_options() -> dict:
+def ydl_options(platform: str = "tiktok") -> dict:
     options = {
         "quiet": True,
         "no_warnings": True,
@@ -330,12 +422,9 @@ def ydl_options() -> dict:
         "impersonate": IMPERSONATE,
         "skip_download": True,
     }
-    cookie = os.environ.get("TIKTOK_COOKIEFILE", "").strip()
-    if cookie:
-        if Path(cookie).is_file():
-            options["cookiefile"] = cookie
-        else:
-            log.warning("TIKTOK_COOKIEFILE no existe")
+    path = cookiefile(platform)
+    if path:
+        options["cookiefile"] = path
     return options
 
 
@@ -377,6 +466,7 @@ def _video_item(info: dict, best: dict, compat: dict | None, cleaned: str, final
         "id": post_id,
         "url": final,
         "inputUrl": cleaned,
+        "platform": "tiktok",
         "kind": "video",
         "caption": info.get("description") or info.get("title") or "",
         "author": {"username": username, "nickname": nickname},
@@ -505,6 +595,7 @@ def _stat_num(stats: dict, *keys: str) -> int | None:
 def describe_photo(final: str, cleaned: str) -> Item:
     from gallery_dl.job import DataJob
 
+    refresh_gallery("tiktok")
     buffer = io.StringIO()
     try:
         with _LOCK:
@@ -589,6 +680,7 @@ def describe_photo(final: str, cleaned: str) -> Item:
         "id": post_id,
         "url": final,
         "inputUrl": cleaned,
+        "platform": "tiktok",
         "kind": "photo",
         "caption": meta.get("desc") or "",
         "author": {"username": username, "nickname": nickname},
@@ -634,7 +726,16 @@ def describe(raw: str) -> Item:
         return item
 
     path = urlparse(final).path or ""
-    if "/photo/" in path:
+    platform = platform_of(final)
+    if platform == "x":
+        from app.social import describe_x
+
+        item = describe_x(final, cleaned)
+    elif platform == "instagram":
+        from app.social import describe_instagram
+
+        item = describe_instagram(final, cleaned)
+    elif "/photo/" in path:
         item = describe_photo(final, cleaned)
     else:
         try:
@@ -650,25 +751,25 @@ def describe(raw: str) -> Item:
 
 def fetch_bytes(url: str, limit: int) -> tuple[bytes, str]:
     if not media_host_ok(url):
-        raise AppError("La dirección del archivo no es de TikTok.", 400, "media")
+        raise AppError("La dirección del archivo no está permitida.", 400, "media")
     try:
         response = creq.get(
             url,
             impersonate="chrome",
             timeout=60,
-            headers={"Referer": "https://www.tiktok.com/", "Accept": "*/*"},
+            headers={"Referer": referer_for(url), "Accept": "*/*"},
         )
     except Exception as exc:
         log.info("descarga de medio falló: %s", type(exc).__name__)
-        raise AppError("No se pudo bajar el archivo desde TikTok.", 502, "media") from exc
+        raise AppError("No se pudo bajar el archivo.", 502, "media") from exc
     if response.status_code == 429:
         raise AppError(
-            "TikTok está limitando las peticiones. Espera un minuto y vuelve a intentarlo.",
+            "Hay demasiadas peticiones. Espera un minuto y vuelve a intentarlo.",
             429,
             "ratelimit",
         )
     if response.status_code != 200 or not response.content:
-        raise AppError("TikTok no entregó el archivo. Inténtalo de nuevo.", 502, "media")
+        raise AppError("El archivo no llegó. Inténtalo de nuevo.", 502, "media")
     if len(response.content) > limit:
         raise AppError("El archivo supera el tamaño máximo.", 413, "size")
     ctype = (response.headers.get("content-type") or "application/octet-stream").split(";")[0].strip()

@@ -31,6 +31,12 @@ def test_enlace_ajeno():
     assert "TikTok" in body["error"]
 
 
+def test_perfil_de_x_no_es_publicacion():
+    response = client.post("/api/resolve", json={"url": "https://x.com/NASA"})
+    assert response.status_code == 400
+    assert "publicación de X" in response.json()["error"]
+
+
 def test_perfil_no_es_publicacion():
     response = client.post("/api/resolve", json={"url": "https://www.tiktok.com/@natgeo"})
     assert response.status_code == 400

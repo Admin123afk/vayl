@@ -4,36 +4,40 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <meta name="description" content="Descarga videos y fotos públicas de TikTok sin la marca de agua. Uso personal.">
-  <title>Nítido — TikTok sin marca de agua</title>
+  <meta name="description" content="Descarga videos y fotos públicas de TikTok, X e Instagram. En TikTok, sin la marca de agua.">
+  <title>Nítido — TikTok, X e Instagram</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/styles.css">
   <script>
     try {
       var tema = localStorage.getItem("nitido-tema");
-      if (tema === "light" || tema === "dark") {
-        document.documentElement.dataset.theme = tema;
-      } else if (window.matchMedia("(prefers-color-scheme: dark)").matches) {
-        document.documentElement.dataset.theme = "dark";
-      }
-    } catch (e) {}
+      document.documentElement.dataset.theme = tema === "light" ? "light" : "dark";
+    } catch (e) {
+      document.documentElement.dataset.theme = "dark";
+    }
   </script>
 </head>
 <body>
+  <div class="glow" aria-hidden="true"></div>
   <div class="page">
     <header class="top">
-      <a class="mark" href="#inicio">Nítido<span>sin marca</span></a>
-      <button type="button" class="theme" id="tema" aria-pressed="false">
+      <a class="mark" href="#inicio">Nítido<span>sin la marca</span></a>
+      <button type="button" class="theme" id="tema" aria-pressed="true">
         <span class="theme-icon" aria-hidden="true"></span>
-        <span class="theme-label">Tema oscuro</span>
+        <span class="theme-label">Tema claro</span>
       </button>
     </header>
 
     <main id="inicio">
       <section class="hero">
         <p class="eyebrow">Uso personal</p>
-        <h1>El video, sin la marca de agua.</h1>
-        <p class="lead">Pega un enlace de TikTok —el largo o el corto de vm y vt— y te dejamos la vista previa. Después bajas el video en la mejor calidad, las fotos del carrusel o solo el audio.</p>
+        <h1>Pega el enlace. Baja el archivo.</h1>
+        <p class="lead">TikTok, X e Instagram. Ves la publicación y eliges: el video, cada foto, todas en un ZIP o solo el audio. En TikTok, el video sale sin la marca de agua.</p>
+        <ul class="plats" aria-label="Plataformas">
+          <li>TikTok</li>
+          <li>X</li>
+          <li>Instagram</li>
+        </ul>
       </section>
 
       <section class="composer" aria-labelledby="titulo-form">
@@ -45,15 +49,15 @@
           </div>
         </div>
         <form id="form">
-          <label class="sr" id="etiqueta" for="enlace">Enlace de TikTok</label>
+          <label class="sr" id="etiqueta" for="enlace">Enlace de TikTok, X o Instagram</label>
           <div class="field">
-            <input id="enlace" name="enlace" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://www.tiktok.com/@usuario/video/…">
-            <textarea id="lote" hidden rows="5" placeholder="Un enlace por línea&#10;https://vm.tiktok.com/…&#10;https://www.tiktok.com/@usuario/photo/…"></textarea>
+            <input id="enlace" name="enlace" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://www.tiktok.com/…  ·  x.com/…/status/…  ·  instagram.com/p/…">
+            <textarea id="lote" hidden rows="5" placeholder="Un enlace por línea&#10;https://x.com/usuario/status/…&#10;https://www.instagram.com/reel/…&#10;https://www.tiktok.com/@usuario/photo/…"></textarea>
             <button type="button" class="btn btn-ghost" id="pegar">Pegar</button>
           </div>
           <div class="actions">
             <button type="submit" class="btn btn-primary" id="preparar">Preparar</button>
-            <p class="hint" id="pista">Sirven tiktok.com, vm.tiktok.com y vt.tiktok.com.</p>
+            <p class="hint" id="pista">Sirven TikTok, X (x.com o twitter.com) e Instagram.</p>
           </div>
         </form>
       </section>
@@ -73,11 +77,12 @@
       <section class="notes">
         <h2>Cómo va</h2>
         <ol>
-          <li>En TikTok, abre la publicación y pulsa Compartir → Copiar enlace.</li>
-          <li>Pégalo aquí y pulsa Preparar. Verás portada, autor y texto.</li>
-          <li>Descarga el video sin marca, cada foto, todas en un ZIP o el MP3.</li>
+          <li>Abre la publicación y copia su enlace. También valen los cortos de vm.tiktok.com y vt.tiktok.com.</li>
+          <li>Pégalo aquí y pulsa Preparar. Verás la plataforma, el autor y el texto.</li>
+          <li>Descarga el video, cada foto, todas en un ZIP o el MP3.</li>
         </ol>
-        <p>Nítido pide el archivo con el que TikTok reproduce el video, no el que lleva la marca de agua encima. Si solo existe la copia marcada, no la bajamos. Los subtítulos o textos que puso quien creó el video siguen en el archivo: forman parte del video, no de la marca de TikTok.</p>
+        <p>En TikTok se pide el archivo con el que se reproduce el video, no el que lleva la marca de agua encima. Si solo existe la copia marcada, no la bajamos. Los textos que puso quien creó el video siguen en el archivo.</p>
+        <p>En X, las fotos salen en el tamaño original y los GIF como MP4. En Instagram, las fotos, los carruseles y los reels públicos. Si una red pide iniciar sesión, Nítido lo dice: un cookies.txt es opcional y no hace falta para lo que ya es público.</p>
         <p>Es para uso personal. No vuelvas a publicar el trabajo de otra persona como si fuera tuyo.</p>
       </section>
     </main>

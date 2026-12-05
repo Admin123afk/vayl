@@ -9,6 +9,7 @@ from app.extract import (
     is_short,
     media_host_ok,
     parse_batch,
+    platform_of,
     split_formats,
     translate_yt,
 )
@@ -25,6 +26,23 @@ def test_clean_url_acepta_vm_sin_esquema():
     url = clean_url("vm.tiktok.com/Zabc123/")
     assert url == "https://vm.tiktok.com/Zabc123/"
     assert is_short(url)
+
+
+def test_clean_url_acepta_x_e_instagram():
+    foto = clean_url("mira https://x.com/NASA/status/2119846862286930036?s=20")
+    assert foto.startswith("https://x.com/NASA/status/2119846862286930036")
+    assert platform_of(foto) == "x"
+    twitter = clean_url("twitter.com/NASA/status/20")
+    assert twitter == "https://twitter.com/NASA/status/20"
+    assert platform_of(twitter) == "x"
+    reel = clean_url("https://www.instagram.com/reel/DIwMYbtOuxM/?hl=en")
+    assert "/reel/DIwMYbtOuxM" in reel
+    assert platform_of(reel) == "instagram"
+    assert_post_url(foto)
+    assert_post_url(reel)
+    with pytest.raises(AppError) as perfil:
+        assert_post_url("https://x.com/NASA")
+    assert perfil.value.code == "invalid"
 
 
 def test_clean_url_rechaza_otro_sitio():
@@ -127,5 +145,10 @@ def test_nombre_de_archivo():
 def test_host_de_medios():
     assert media_host_ok("https://p16-common-sign.tiktokcdn-us.com/foto.jpeg")
     assert media_host_ok("https://v16-webapp-prime.us.tiktok.com/video/tos/x")
+    assert media_host_ok("https://pbs.twimg.com/media/abc?format=jpg&name=orig")
+    assert media_host_ok("https://video.twimg.com/amplify_video/1/vid/avc1/1080.mp4")
+    assert media_host_ok("https://scontent-ord5-1.cdninstagram.com/v/t51/foto.jpg")
     assert not media_host_ok("https://example.com/video.mp4")
     assert not media_host_ok("https://tiktok.com.evil.example/a")
+    assert not media_host_ok("https://evil.twimg.com.example/a.jpg")
+    assert not media_host_ok("https://www.instagram.com/p/abc/")

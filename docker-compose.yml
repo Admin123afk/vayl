@@ -5,4 +5,8 @@ services:
       - "8000:8000"
     environment:
       PORT: "8000"
+      # Opcional, nunca obligatorio. Monta el archivo y descomenta:
+      # TIKTOK_COOKIEFILE: /cookies/tiktok.txt
+      # X_COOKIEFILE: /cookies/x.txt
+      # INSTAGRAM_COOKIEFILE: /cookies/instagram.txt
     restart: unless-stopped

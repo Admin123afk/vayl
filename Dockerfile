@@ -10,6 +10,8 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
+# Las cookies (TIKTOK_COOKIEFILE, X_COOKIEFILE, INSTAGRAM_COOKIEFILE)
+# son opcionales y no van dentro de la imagen. Móntalas al arrancar.
 USER nitido
 
 ENV PORT=8000 \

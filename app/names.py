@@ -7,7 +7,7 @@ from urllib.parse import quote
 
 
 def file_stem(username: str | None, post_id: str | None) -> str:
-    user = re.sub(r"[^A-Za-z0-9._-]+", "", username or "")[:40] or "tiktok"
+    user = re.sub(r"[^A-Za-z0-9._-]+", "", username or "")[:40] or "autor"
     pid = re.sub(r"[^A-Za-z0-9]+", "", str(post_id or ""))[:30] or "post"
     return f"nitido_{user}_{pid}"
 
