@@ -1,0 +1,488 @@
+const $ = (id) => document.getElementById(id);
+
+const estado = $("estado");
+const aviso = $("aviso");
+const resultados = $("resultados");
+const historial = $("historial");
+const form = $("form");
+const enlace = $("enlace");
+const lote = $("lote");
+const preparar = $("preparar");
+const pegar = $("pegar");
+const temaBtn = $("tema");
+const borrarHistorial = $("borrar-historial");
+const modoUno = $("modo-uno");
+const modoLote = $("modo-lote");
+const etiqueta = $("etiqueta");
+const pista = $("pista");
+
+const HISTORIA = "nitido-historial";
+const TEMA = "nitido-tema";
+let modo = "uno";
+
+function temaActual() {
+  return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+}
+
+function pintarTema(tema) {
+  document.documentElement.dataset.theme = tema;
+  const oscuro = tema === "dark";
+  temaBtn.setAttribute("aria-pressed", oscuro ? "true" : "false");
+  temaBtn.querySelector(".theme-label").textContent = oscuro ? "Tema claro" : "Tema oscuro";
+  try { localStorage.setItem(TEMA, tema); } catch (e) {}
+}
+
+function recortar(texto, maximo) {
+  const limpio = texto.replace(/\s+/g, " ").trim();
+  if (limpio.length <= maximo) return limpio;
+  const corte = limpio.slice(0, maximo);
+  const espacio = corte.lastIndexOf(" ");
+  return `${(espacio > 40 ? corte.slice(0, espacio) : corte).trim()}…`;
+}
+
+function leerHistoria() {
+  try {
+    const data = JSON.parse(localStorage.getItem(HISTORIA) || "[]");
+    return Array.isArray(data) ? data : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function guardarHistoria(item) {
+  const lista = leerHistoria().filter((row) => row.url !== item.url);
+  lista.unshift({
+    url: item.url,
+    kind: item.kind,
+    username: item.author?.username || "",
+    nickname: item.author?.nickname || "",
+    caption: recortar(item.caption || "", 140),
+    at: Date.now(),
+  });
+  try { localStorage.setItem(HISTORIA, JSON.stringify(lista.slice(0, 24))); } catch (e) {}
+  pintarHistoria();
+}
+
+function pintarHistoria() {
+  const lista = leerHistoria();
+  historial.replaceChildren();
+  borrarHistorial.hidden = lista.length === 0;
+  if (!lista.length) {
+    const p = document.createElement("p");
+    p.className = "empty";
+    p.textContent = "Cuando prepares un enlace, quedará apuntado aquí. Solo en este navegador, sin cuentas.";
+    historial.append(p);
+    return;
+  }
+  const ul = document.createElement("ul");
+  ul.className = "history-list";
+  for (const row of lista) {
+    const li = document.createElement("li");
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "history-item";
+    const pill = document.createElement("span");
+    pill.className = "pill";
+    pill.textContent = row.kind === "photo" ? "Fotos" : "Video";
+    const strong = document.createElement("strong");
+    strong.textContent = row.username ? `@${row.username}` : (row.nickname || "Publicación");
+    const span = document.createElement("span");
+    span.textContent = row.caption || "Sin descripción";
+    btn.append(pill, strong, span);
+    btn.addEventListener("click", () => {
+      modo = "uno";
+      aplicarModo();
+      enlace.value = row.url;
+      form.requestSubmit();
+    });
+    li.append(btn);
+    ul.append(li);
+  }
+  historial.append(ul);
+}
+
+function aplicarModo() {
+  const loteOn = modo === "lote";
+  modoUno.classList.toggle("is-on", !loteOn);
+  modoLote.classList.toggle("is-on", loteOn);
+  modoUno.setAttribute("aria-selected", loteOn ? "false" : "true");
+  modoLote.setAttribute("aria-selected", loteOn ? "true" : "false");
+  enlace.hidden = loteOn;
+  lote.hidden = !loteOn;
+  etiqueta.textContent = loteOn ? "Enlaces de TikTok, uno por línea" : "Enlace de TikTok";
+  etiqueta.htmlFor = loteOn ? "lote" : "enlace";
+  pista.textContent = loteOn
+    ? "Un enlace por línea. Máximo 8. Los que fallen no tiran al resto."
+    : "Sirven tiktok.com, vm.tiktok.com y vt.tiktok.com.";
+}
+
+function mensaje(texto) {
+  aviso.replaceChildren();
+  if (!texto) return;
+  const p = document.createElement("p");
+  p.className = "banner";
+  p.textContent = texto;
+  aviso.append(p);
+}
+
+function ocupado(activo, texto) {
+  preparar.disabled = activo;
+  preparar.textContent = activo ? "Preparando…" : "Preparar";
+  estado.textContent = texto || "";
+}
+
+function numero(valor) {
+  if (valor == null || Number.isNaN(Number(valor))) return null;
+  return new Intl.NumberFormat("es").format(Number(valor));
+}
+
+function duracion(segundos) {
+  if (segundos == null || Number.isNaN(Number(segundos))) return null;
+  const total = Math.max(0, Math.round(Number(segundos)));
+  const min = Math.floor(total / 60);
+  const seg = String(total % 60).padStart(2, "0");
+  return `${min}:${seg}`;
+}
+
+function nombreDe(header, fallback) {
+  if (!header) return fallback;
+  const star = /filename\*=UTF-8''([^;]+)/i.exec(header);
+  if (star) {
+    try { return decodeURIComponent(star[1]); } catch (e) { return star[1]; }
+  }
+  const plain = /filename="([^"]+)"/i.exec(header);
+  return plain ? plain[1] : fallback;
+}
+
+async function bajar(button, url, kind, extra) {
+  const original = [...button.childNodes].map((node) => node.cloneNode(true));
+  button.disabled = true;
+  button.textContent = "Descargando…";
+  mensaje("");
+  try {
+    const destino = new URL("/api/download", location.origin);
+    destino.searchParams.set("url", url);
+    destino.searchParams.set("kind", kind);
+    if (extra?.index != null) destino.searchParams.set("index", String(extra.index));
+    if (extra?.variant) destino.searchParams.set("variant", extra.variant);
+    const respuesta = await fetch(destino);
+    const tipo = respuesta.headers.get("content-type") || "";
+    if (!respuesta.ok || tipo.includes("application/json")) {
+      const data = await respuesta.json().catch(() => ({}));
+      throw new Error(data.error || "No se pudo descargar.");
+    }
+    const blob = await respuesta.blob();
+    const nombre = nombreDe(respuesta.headers.get("content-disposition"), extra?.nombre || "nitido");
+    const ancla = document.createElement("a");
+    ancla.href = URL.createObjectURL(blob);
+    ancla.download = nombre;
+    document.body.append(ancla);
+    ancla.click();
+    ancla.remove();
+    setTimeout(() => URL.revokeObjectURL(ancla.href), 1500);
+    estado.textContent = `Listo: ${nombre}`;
+  } catch (error) {
+    mensaje(error.message || "No se pudo descargar.");
+  } finally {
+    button.disabled = false;
+    button.replaceChildren(...original);
+  }
+}
+
+function boton(texto, sub, clase, onClick) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = `btn ${clase}`;
+  btn.textContent = texto;
+  if (sub) {
+    const small = document.createElement("span");
+    small.className = "sub";
+    small.textContent = sub;
+    btn.append(small);
+  }
+  btn.addEventListener("click", () => onClick(btn));
+  return btn;
+}
+
+function calidad(fmt) {
+  if (!fmt) return "";
+  const p = fmt.quality ? `${fmt.quality}p` : (fmt.height ? `${fmt.width}×${fmt.height}` : "video");
+  return `${p} · ${fmt.vcodec || "video"} · sin marca`;
+}
+
+function metaLista(item) {
+  const ul = document.createElement("ul");
+  ul.className = "meta";
+  const bits = [];
+  const stats = item.stats || {};
+  const vistas = numero(stats.views);
+  const likes = numero(stats.likes);
+  const comentarios = numero(stats.comments);
+  if (vistas) bits.push(`${vistas} reproducciones`);
+  if (likes) bits.push(`${likes} me gusta`);
+  if (comentarios) bits.push(`${comentarios} comentarios`);
+  if (item.kind === "photo") bits.push(`${item.imageCount} fotos`);
+  if (item.music?.title) {
+    const autor = item.music.author ? ` · ${item.music.author}` : "";
+    bits.push(`Sonido: ${item.music.title}${autor}`);
+  }
+  for (const bit of bits) {
+    const li = document.createElement("li");
+    li.textContent = bit;
+    ul.append(li);
+  }
+  return ul;
+}
+
+function marco(item) {
+  const frame = document.createElement("div");
+  frame.className = "frame";
+  if (item.thumbnail) {
+    const img = document.createElement("img");
+    img.alt = "";
+    img.referrerPolicy = "no-referrer";
+    img.src = item.thumbnail;
+    img.addEventListener("error", () => {
+      const hueco = document.createElement("div");
+      hueco.className = "placeholder";
+      hueco.textContent = item.kind === "photo" ? "Carrusel" : "Video";
+      frame.replaceChildren(hueco);
+    });
+    frame.append(img);
+  } else {
+    const hueco = document.createElement("div");
+    hueco.className = "placeholder";
+    hueco.textContent = item.kind === "photo" ? "Carrusel" : "Video";
+    frame.append(hueco);
+  }
+  const tiempo = duracion(item.duration);
+  if (tiempo) {
+    const badge = document.createElement("span");
+    badge.className = "badge";
+    badge.textContent = item.kind === "photo" ? `audio ${tiempo}` : tiempo;
+    frame.append(badge);
+  }
+  return frame;
+}
+
+function ficha(item) {
+  const card = document.createElement("article");
+  card.className = "card";
+  const frame = marco(item);
+  const body = document.createElement("div");
+
+  const who = document.createElement("div");
+  who.className = "who";
+  if (item.author?.avatar) {
+    const avatar = document.createElement("img");
+    avatar.className = "avatar";
+    avatar.alt = "";
+    avatar.referrerPolicy = "no-referrer";
+    avatar.src = item.author.avatar;
+    avatar.addEventListener("error", () => avatar.remove());
+    who.append(avatar);
+  } else {
+    const fallback = document.createElement("div");
+    fallback.className = "avatar-fallback";
+    const letra = (item.author?.username || item.author?.nickname || "?").slice(0, 1).toUpperCase();
+    fallback.textContent = letra;
+    who.append(fallback);
+  }
+  const names = document.createElement("div");
+  const handle = document.createElement("p");
+  handle.className = "handle";
+  handle.textContent = item.author?.username ? `@${item.author.username}` : "TikTok";
+  const nick = document.createElement("p");
+  nick.className = "nick";
+  nick.textContent = item.author?.nickname || "";
+  names.append(handle, nick);
+  who.append(names);
+
+  const caption = document.createElement("p");
+  caption.className = "caption is-clamped";
+  caption.textContent = item.caption || "Sin descripción";
+  if ((item.caption || "").length > 180) {
+    const mas = document.createElement("button");
+    mas.type = "button";
+    mas.className = "text-btn";
+    mas.textContent = "Ver más";
+    mas.addEventListener("click", () => {
+      const abierto = caption.classList.toggle("is-clamped");
+      mas.textContent = abierto ? "Ver más" : "Ver menos";
+    });
+    caption.append(document.createTextNode(" "));
+    body.append(who, caption, mas);
+  } else {
+    body.append(who, caption);
+  }
+  body.append(metaLista(item));
+
+  const row = document.createElement("div");
+  row.className = "btn-row";
+  if (item.kind === "video" && item.video) {
+    row.append(boton("Descargar video", calidad(item.video), "btn-primary", (btn) => {
+      bajar(btn, item.url, "video", { variant: "best", nombre: `${item.filename}.mp4` });
+    }));
+    if (item.compat) {
+      row.append(boton("Versión compatible", calidad(item.compat), "btn-ghost", (btn) => {
+        bajar(btn, item.url, "video", { variant: "compat", nombre: `${item.filename}.mp4` });
+      }));
+    }
+    row.append(boton("Solo audio (MP3)", "La pista del video", "btn-good", (btn) => {
+      bajar(btn, item.url, "audio", { nombre: `${item.filename}.mp3` });
+    }));
+    const note = document.createElement("p");
+    note.className = "note";
+    note.textContent = item.video.vcodec === "H.265"
+      ? "La mejor copia es H.265: se ve más nítida y pesa menos. El móvil y VLC la abren. Si tu programa no puede, usa la versión compatible."
+      : "Esta es la copia de reproducción, sin la marca de agua que TikTok añade al botón de descarga oficial.";
+    body.append(row, note);
+  } else if (item.kind === "photo") {
+    row.append(boton("Todas las fotos (ZIP)", `${item.imageCount} archivos`, "btn-primary", (btn) => {
+      bajar(btn, item.url, "zip", { nombre: `${item.filename}_fotos.zip` });
+    }));
+    if (item.hasAudio) {
+      row.append(boton("Audio (MP3)", item.music?.title || "Sonido del carrusel", "btn-good", (btn) => {
+        bajar(btn, item.url, "audio", { nombre: `${item.filename}.mp3` });
+      }));
+    }
+    body.append(row);
+  }
+
+  card.append(frame, body);
+
+  if (item.kind === "photo" && item.images?.length) {
+    const gallery = document.createElement("div");
+    gallery.className = "gallery";
+    item.images.forEach((image, i) => {
+      const figure = document.createElement("figure");
+      figure.className = "shot";
+      const img = document.createElement("img");
+      img.alt = `Foto ${i + 1} de ${item.images.length}`;
+      img.referrerPolicy = "no-referrer";
+      img.src = image.src;
+      const mini = document.createElement("button");
+      mini.type = "button";
+      mini.className = "mini";
+      mini.textContent = "Bajar";
+      mini.addEventListener("click", () => bajar(mini, item.url, "image", {
+        index: image.index,
+        nombre: `${item.filename}_${String(i + 1).padStart(2, "0")}.jpg`,
+      }));
+      figure.append(img, mini);
+      gallery.append(figure);
+    });
+    card.append(gallery);
+  }
+  return card;
+}
+
+function fichaError(url, texto) {
+  const card = document.createElement("article");
+  card.className = "fail";
+  const h = document.createElement("h2");
+  h.textContent = "No se pudo preparar";
+  const p = document.createElement("p");
+  p.textContent = texto;
+  const code = document.createElement("code");
+  code.textContent = url;
+  card.append(h, p, code);
+  return card;
+}
+
+async function prepararEnlaces(lineas) {
+  mensaje("");
+  resultados.replaceChildren();
+  ocupado(true, lineas.length > 1 ? `Leyendo ${lineas.length} enlaces…` : "Leyendo la publicación…");
+  try {
+    const respuesta = await fetch("/api/resolve", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(lineas.length === 1 ? { url: lineas[0] } : { urls: lineas }),
+    });
+    const data = await respuesta.json().catch(() => ({}));
+    if (!respuesta.ok || data.ok === false) {
+      mensaje(data.error || "No se pudo preparar el enlace.");
+      estado.textContent = "";
+      return;
+    }
+    const lista = data.results || [];
+    let bien = 0;
+    for (const row of lista) {
+      if (row.ok && row.item) {
+        bien += 1;
+        resultados.append(ficha(row.item));
+        guardarHistoria(row.item);
+      } else {
+        resultados.append(fichaError(row.url || "", row.error || "No se pudo leer ese enlace."));
+      }
+    }
+    if (!lista.length) mensaje("TikTok no devolvió nada. Inténtalo de nuevo.");
+    estado.textContent = bien
+      ? (bien === 1 ? "Listo para descargar." : `${bien} publicaciones listas.`)
+      : "";
+  } catch (error) {
+    mensaje("No hay conexión con el servidor de Nítido.");
+    estado.textContent = "";
+  } finally {
+    ocupado(false);
+  }
+}
+
+form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const texto = modo === "lote" ? lote.value : enlace.value;
+  const lineas = texto.split(/\n+/).map((line) => line.trim()).filter(Boolean);
+  if (!lineas.length) {
+    mensaje("Pega un enlace para empezar.");
+    return;
+  }
+  if (lineas.length > 8) {
+    mensaje("Puedes preparar hasta 8 enlaces a la vez.");
+    return;
+  }
+  prepararEnlaces(lineas);
+});
+
+modoUno.addEventListener("click", () => { modo = "uno"; aplicarModo(); });
+modoLote.addEventListener("click", () => { modo = "lote"; aplicarModo(); enlace.value = ""; });
+
+pegar.addEventListener("click", async () => {
+  mensaje("");
+  try {
+    const texto = await navigator.clipboard.readText();
+    if (!texto) {
+      mensaje("El portapapeles está vacío.");
+      return;
+    }
+    if (modo === "lote") {
+      lote.value = lote.value ? `${lote.value.replace(/\s+$/, "")}\n${texto.trim()}` : texto.trim();
+      lote.focus();
+    } else {
+      enlace.value = texto.trim();
+      enlace.focus();
+    }
+    estado.textContent = "Enlace pegado.";
+  } catch (e) {
+    mensaje("El navegador no dejó leer el portapapeles. Pega con Ctrl+V o mantén pulsado el campo.");
+  }
+});
+
+temaBtn.addEventListener("click", () => {
+  pintarTema(temaActual() === "dark" ? "light" : "dark");
+});
+
+borrarHistorial.addEventListener("click", () => {
+  try { localStorage.removeItem(HISTORIA); } catch (e) {}
+  pintarHistoria();
+});
+
+lote.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+    form.requestSubmit();
+  }
+});
+
+pintarTema(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
+aplicarModo();
+pintarHistoria();

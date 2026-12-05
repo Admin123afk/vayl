@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="description" content="Descarga videos y fotos públicas de TikTok sin la marca de agua. Uso personal.">
+  <title>Nítido — TikTok sin marca de agua</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/styles.css">
+  <script>
+    try {
+      var tema = localStorage.getItem("nitido-tema");
+      if (tema === "light" || tema === "dark") {
+        document.documentElement.dataset.theme = tema;
+      } else if (window.matchMedia("(prefers-color-scheme: dark)").matches) {
+        document.documentElement.dataset.theme = "dark";
+      }
+    } catch (e) {}
+  </script>
+</head>
+<body>
+  <div class="page">
+    <header class="top">
+      <a class="mark" href="#inicio">Nítido<span>sin marca</span></a>
+      <button type="button" class="theme" id="tema" aria-pressed="false">
+        <span class="theme-icon" aria-hidden="true"></span>
+        <span class="theme-label">Tema oscuro</span>
+      </button>
+    </header>
+
+    <main id="inicio">
+      <section class="hero">
+        <p class="eyebrow">Uso personal</p>
+        <h1>El video, sin la marca de agua.</h1>
+        <p class="lead">Pega un enlace de TikTok —el largo o el corto de vm y vt— y te dejamos la vista previa. Después bajas el video en la mejor calidad, las fotos del carrusel o solo el audio.</p>
+      </section>
+
+      <section class="composer" aria-labelledby="titulo-form">
+        <div class="composer-head">
+          <h2 id="titulo-form">Enlace</h2>
+          <div class="switch" role="tablist" aria-label="Cantidad de enlaces">
+            <button type="button" class="switch-btn is-on" id="modo-uno" role="tab" aria-selected="true">Un enlace</button>
+            <button type="button" class="switch-btn" id="modo-lote" role="tab" aria-selected="false">Varios</button>
+          </div>
+        </div>
+        <form id="form">
+          <label class="sr" id="etiqueta" for="enlace">Enlace de TikTok</label>
+          <div class="field">
+            <input id="enlace" name="enlace" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://www.tiktok.com/@usuario/video/…">
+            <textarea id="lote" hidden rows="5" placeholder="Un enlace por línea&#10;https://vm.tiktok.com/…&#10;https://www.tiktok.com/@usuario/photo/…"></textarea>
+            <button type="button" class="btn btn-ghost" id="pegar">Pegar</button>
+          </div>
+          <div class="actions">
+            <button type="submit" class="btn btn-primary" id="preparar">Preparar</button>
+            <p class="hint" id="pista">Sirven tiktok.com, vm.tiktok.com y vt.tiktok.com.</p>
+          </div>
+        </form>
+      </section>
+
+      <p class="status" id="estado" role="status" aria-live="polite"></p>
+      <div id="aviso" role="alert"></div>
+      <section id="resultados" class="results" aria-live="polite"></section>
+
+      <section class="history" aria-labelledby="titulo-historial">
+        <div class="history-head">
+          <h2 id="titulo-historial">En este navegador</h2>
+          <button type="button" class="text-btn" id="borrar-historial" hidden>Borrar historial</button>
+        </div>
+        <div id="historial"></div>
+      </section>
+
+      <section class="notes">
+        <h2>Cómo va</h2>
+        <ol>
+          <li>En TikTok, abre la publicación y pulsa Compartir → Copiar enlace.</li>
+          <li>Pégalo aquí y pulsa Preparar. Verás portada, autor y texto.</li>
+          <li>Descarga el video sin marca, cada foto, todas en un ZIP o el MP3.</li>
+        </ol>
+        <p>Nítido pide el archivo con el que TikTok reproduce el video, no el que lleva la marca de agua encima. Si solo existe la copia marcada, no la bajamos. Los subtítulos o textos que puso quien creó el video siguen en el archivo: forman parte del video, no de la marca de TikTok.</p>
+        <p>Es para uso personal. No vuelvas a publicar el trabajo de otra persona como si fuera tuyo.</p>
+      </section>
+    </main>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>
