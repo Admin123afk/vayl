@@ -26,7 +26,7 @@ from yt_dlp.utils import DownloadError, ExtractorError
 from app.errors import AppError
 from app.names import file_stem
 
-log = logging.getLogger("nitido.extract")
+log = logging.getLogger("vayl.extract")
 
 IMPERSONATE = ImpersonateTarget.from_str("chrome")
 _LOCK = threading.Lock()
@@ -64,7 +64,7 @@ _COOKIE_ENV = {
 
 def cookiefile(platform: str) -> str | None:
     """Ruta opcional a un cookies.txt. Nunca es obligatoria."""
-    names = [name for name in (_COOKIE_ENV.get(platform), "NITIDO_COOKIEFILE") if name]
+    names = [name for name in (_COOKIE_ENV.get(platform), "VAYL_COOKIEFILE", "NITIDO_COOKIEFILE") if name]
     seen: set[str] = set()
     for name in names:
         if name in seen:
@@ -91,6 +91,9 @@ def refresh_gallery(platform: str) -> None:
     path = cookiefile(platform)
     if path:
         gallery_dl.config.set(("extractor", category), "cookies", path)
+    proxy = os.environ.get("PROXY_URL", "").strip()
+    if proxy:
+        gallery_dl.config.set(("extractor",), "proxy", proxy)
 
 
 refresh_gallery("tiktok")
@@ -255,6 +258,7 @@ def expand_url(url: str) -> str:
             allow_redirects=True,
             timeout=25,
             headers={"User-Agent": SHORT_UA, "Accept": "text/html,application/xhtml+xml"},
+            **({"proxies": proxies()} if proxies() else {}),
         )
     except Exception as exc:
         log.info("enlace corto falló: %s", type(exc).__name__)
@@ -411,6 +415,13 @@ def quality_p(fmt: dict) -> int | None:
     return min(sides)
 
 
+def proxies() -> dict | None:
+    proxy = os.environ.get("PROXY_URL", "").strip()
+    if not proxy:
+        return None
+    return {"http": proxy, "https": proxy}
+
+
 def ydl_options(platform: str = "tiktok") -> dict:
     options = {
         "quiet": True,
@@ -425,6 +436,9 @@ def ydl_options(platform: str = "tiktok") -> dict:
     path = cookiefile(platform)
     if path:
         options["cookiefile"] = path
+    proxy = os.environ.get("PROXY_URL", "").strip()
+    if proxy:
+        options["proxy"] = proxy
     return options
 
 
@@ -724,6 +738,16 @@ def describe(raw: str) -> Item:
         item = cached[1]
         item.public = {**item.public, "inputUrl": cleaned}
         return item
+    try:
+        from app.runtime import cache_get
+
+        remembered = cache_get(key)
+    except Exception:
+        remembered = None
+    if remembered is not None:
+        remembered.public = {**remembered.public, "inputUrl": cleaned}
+        _CACHE[key] = (time.time(), remembered)
+        return remembered
 
     path = urlparse(final).path or ""
     platform = platform_of(final)
@@ -745,6 +769,12 @@ def describe(raw: str) -> Item:
                 raise
             item = describe_photo(final, cleaned)
     _CACHE[key] = (time.time(), item)
+    try:
+        from app.runtime import cache_put
+
+        cache_put(key, item)
+    except Exception:
+        log.info("la caché compartida no guardó %s", key)
     log.info("listo %s %s", item.public.get("kind"), item.public.get("id"))
     return item
 
@@ -758,6 +788,7 @@ def fetch_bytes(url: str, limit: int) -> tuple[bytes, str]:
             impersonate="chrome",
             timeout=60,
             headers={"Referer": referer_for(url), "Accept": "*/*"},
+            **({"proxies": proxies()} if proxies() else {}),
         )
     except Exception as exc:
         log.info("descarga de medio falló: %s", type(exc).__name__)

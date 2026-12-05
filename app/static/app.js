@@ -16,9 +16,19 @@ const modoLote = $("modo-lote");
 const etiqueta = $("etiqueta");
 const pista = $("pista");
 
-const HISTORIA = "nitido-historial";
-const TEMA = "nitido-tema";
+const HISTORIA = "vayl-historial";
+const TEMA = "vayl-tema";
 let modo = "uno";
+let turnstileKey = "";
+
+try {
+  if (!localStorage.getItem(HISTORIA) && localStorage.getItem("nitido-historial")) {
+    localStorage.setItem(HISTORIA, localStorage.getItem("nitido-historial"));
+  }
+  if (!localStorage.getItem(TEMA) && localStorage.getItem("nitido-tema")) {
+    localStorage.setItem(TEMA, localStorage.getItem("nitido-tema"));
+  }
+} catch (e) {}
 
 function temaActual() {
   return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
@@ -163,25 +173,60 @@ function nombreDe(header, fallback) {
   return plain ? plain[1] : fallback;
 }
 
+function tokenTurnstile() {
+  if (!turnstileKey || !window.turnstile) return "";
+  const nodo = document.querySelector("[name=cf-turnstile-response]");
+  return nodo ? nodo.value : "";
+}
+
+async function crearTrabajo(cuerpo) {
+  const respuesta = await fetch("/api/jobs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...cuerpo, turnstile: tokenTurnstile() }),
+  });
+  const data = await respuesta.json().catch(() => ({}));
+  if (!respuesta.ok || !data.id) {
+    throw new Error(data.error || "No se pudo empezar.");
+  }
+  return data.id;
+}
+
+async function esperar(id) {
+  const limite = Date.now() + 15 * 60 * 1000;
+  while (Date.now() < limite) {
+    const respuesta = await fetch(`/api/jobs/${encodeURIComponent(id)}`);
+    const data = await respuesta.json().catch(() => ({}));
+    if (!respuesta.ok) throw new Error(data.error || "No se pudo consultar la tarea.");
+    if (data.status === "done" || data.status === "error") return data;
+    await new Promise((resolver) => setTimeout(resolver, 800));
+  }
+  throw new Error("La tarea tardó demasiado. Inténtalo de nuevo.");
+}
+
 async function bajar(button, url, kind, extra) {
   const original = [...button.childNodes].map((node) => node.cloneNode(true));
   button.disabled = true;
   button.textContent = "Descargando…";
   mensaje("");
   try {
-    const destino = new URL("/api/download", location.origin);
-    destino.searchParams.set("url", url);
-    destino.searchParams.set("kind", kind);
-    if (extra?.index != null) destino.searchParams.set("index", String(extra.index));
-    if (extra?.variant) destino.searchParams.set("variant", extra.variant);
-    const respuesta = await fetch(destino);
+    const id = await crearTrabajo({
+      op: "download",
+      url,
+      kind,
+      index: extra?.index ?? 0,
+      variant: extra?.variant || "best",
+    });
+    const tarea = await esperar(id);
+    if (tarea.status === "error") throw new Error(tarea.error || "No se pudo descargar.");
+    const respuesta = await fetch(`/api/jobs/${encodeURIComponent(id)}/file`);
     const tipo = respuesta.headers.get("content-type") || "";
     if (!respuesta.ok || tipo.includes("application/json")) {
       const data = await respuesta.json().catch(() => ({}));
       throw new Error(data.error || "No se pudo descargar.");
     }
     const blob = await respuesta.blob();
-    const nombre = nombreDe(respuesta.headers.get("content-disposition"), extra?.nombre || "nitido");
+    const nombre = nombreDe(respuesta.headers.get("content-disposition"), extra?.nombre || "vayl");
     const ancla = document.createElement("a");
     ancla.href = URL.createObjectURL(blob);
     ancla.download = nombre;
@@ -432,17 +477,14 @@ async function prepararEnlaces(lineas) {
   resultados.replaceChildren();
   ocupado(true, lineas.length > 1 ? `Leyendo ${lineas.length} enlaces…` : "Leyendo la publicación…");
   try {
-    const respuesta = await fetch("/api/resolve", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(lineas.length === 1 ? { url: lineas[0] } : { urls: lineas }),
-    });
-    const data = await respuesta.json().catch(() => ({}));
-    if (!respuesta.ok || data.ok === false) {
-      mensaje(data.error || "No se pudo preparar el enlace.");
+    const id = await crearTrabajo(lineas.length === 1 ? { op: "resolve", url: lineas[0] } : { op: "resolve", urls: lineas });
+    const tarea = await esperar(id);
+    if (tarea.status === "error") {
+      mensaje(tarea.error || "No se pudo preparar el enlace.");
       estado.textContent = "";
       return;
     }
+    const data = tarea.result || {};
     const lista = data.results || [];
     let bien = 0;
     for (const row of lista) {
@@ -459,7 +501,10 @@ async function prepararEnlaces(lineas) {
       ? (bien === 1 ? "Listo para descargar." : `${bien} publicaciones listas.`)
       : "";
   } catch (error) {
-    mensaje("No hay conexión con el servidor de Nítido.");
+    const texto = error && error.message && error.message !== "Failed to fetch"
+      ? error.message
+      : "No hay conexión con Vayl.";
+    mensaje(texto);
     estado.textContent = "";
   } finally {
     ocupado(false);
@@ -520,6 +565,35 @@ lote.addEventListener("keydown", (event) => {
   }
 });
 
+function montarTurnstile() {
+  const caja = $("turnstile");
+  if (!caja || !turnstileKey) return;
+  caja.hidden = false;
+  const pintar = () => window.turnstile.render(caja, { sitekey: turnstileKey, theme: temaActual() });
+  if (window.turnstile) {
+    pintar();
+    return;
+  }
+  const script = document.createElement("script");
+  script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+  script.async = true;
+  script.onload = pintar;
+  document.head.append(script);
+}
+
+async function cargarConfig() {
+  try {
+    const data = await fetch("/api/config").then((respuesta) => respuesta.json());
+    turnstileKey = data.turnstileSiteKey || "";
+    if (turnstileKey) montarTurnstile();
+  } catch (e) {}
+}
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/static/sw.js").catch(() => {});
+}
+
 pintarTema(document.documentElement.dataset.theme === "light" ? "light" : "dark");
 aplicarModo();
 pintarHistoria();
+cargarConfig();

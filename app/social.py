@@ -33,7 +33,7 @@ from app.extract import (
 )
 from app.names import file_stem
 
-log = logging.getLogger("nitido.social")
+log = logging.getLogger("vayl.social")
 
 _IG_DOC = "27130156389949648"
 _IG_APP = "936619743392459"
@@ -267,11 +267,14 @@ def _x_fallback(url: str) -> tuple[str, str | None]:
     caption = ""
     thumb = None
     try:
+        from app.extract import proxies
+
         response = creq.get(
             "https://publish.twitter.com/oembed",
             params={"url": url, "omit_script": "true"},
             impersonate="chrome",
             timeout=12,
+            **({"proxies": proxies()} if proxies() else {}),
         )
         if response.status_code == 200:
             data = response.json()
@@ -337,7 +340,12 @@ def _shortcode(url: str) -> str:
 
 
 def _ig_session():
+    from app.extract import proxies
+
     session = creq.Session(impersonate="chrome")
+    outgoing = proxies()
+    if outgoing:
+        session.proxies = outgoing
     _load_cookies(session, "instagram")
     return session
 
@@ -684,12 +692,15 @@ def stream_url(url: str, dest: Path, referer: str | None = None, limit: int = _V
     if dest.exists():
         dest.unlink()
     try:
+        from app.extract import proxies
+
         response = creq.get(
             url,
             impersonate="chrome",
             timeout=300,
             stream=True,
             headers={"Referer": referer or referer_for(url), "Accept": "*/*"},
+            **({"proxies": proxies()} if proxies() else {}),
         )
     except Exception as exc:
         log.info("stream falló: %s", type(exc).__name__)

@@ -10,8 +10,10 @@ from app.extract import (
     media_host_ok,
     parse_batch,
     platform_of,
+    proxies,
     split_formats,
     translate_yt,
+    ydl_options,
 )
 from app.names import content_disposition, file_stem
 
@@ -136,10 +138,16 @@ def test_errores_en_espanol():
 
 
 def test_nombre_de_archivo():
-    assert file_stem("nat geo!", "7482") == "nitido_natgeo_7482"
-    header = content_disposition('nitido_natgeo_1.mp4')
-    assert 'filename="nitido_natgeo_1.mp4"' in header
+    assert file_stem("nat geo!", "7482") == "vayl_natgeo_7482"
+    header = content_disposition("vayl_natgeo_1.mp4")
+    assert 'filename="vayl_natgeo_1.mp4"' in header
     assert "filename*=UTF-8''" in header
+
+
+def test_el_proxy_llega_a_yt_dlp(monkeypatch):
+    monkeypatch.setenv("PROXY_URL", "http://127.0.0.1:9")
+    assert proxies()["https"] == "http://127.0.0.1:9"
+    assert ydl_options()["proxy"] == "http://127.0.0.1:9"
 
 
 def test_host_de_medios():

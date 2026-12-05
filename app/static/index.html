@@ -3,14 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="robots" content="noindex">
   <meta name="description" content="Descarga videos y fotos públicas de TikTok, X e Instagram. En TikTok, sin la marca de agua.">
-  <title>Nítido — TikTok, X e Instagram</title>
+  <meta name="theme-color" content="#000000">
+  <meta property="og:title" content="Vayl">
+  <meta property="og:description" content="Videos y fotos públicas de TikTok, X e Instagram. En TikTok, sin la marca de agua.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="/static/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <title>Vayl — TikTok, X e Instagram</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/static/icons/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+  <link rel="manifest" href="/static/site.webmanifest">
   <link rel="stylesheet" href="/static/styles.css">
   <script>
     try {
-      var tema = localStorage.getItem("nitido-tema");
+      var tema = localStorage.getItem("vayl-tema") || localStorage.getItem("nitido-tema");
       document.documentElement.dataset.theme = tema === "light" ? "light" : "dark";
     } catch (e) {
       document.documentElement.dataset.theme = "dark";
@@ -21,7 +29,10 @@
   <div class="glow" aria-hidden="true"></div>
   <div class="page">
     <header class="top">
-      <a class="mark" href="#inicio">Nítido<span>sin la marca</span></a>
+      <a class="brand" href="#inicio">
+        <img src="/static/logo.svg" width="44" height="44" alt="">
+        <span class="brand-name">Vayl<span>sin la marca</span></span>
+      </a>
       <button type="button" class="theme" id="tema" aria-pressed="true">
         <span class="theme-icon" aria-hidden="true"></span>
         <span class="theme-label">Tema claro</span>
@@ -55,6 +66,7 @@
             <textarea id="lote" hidden rows="5" placeholder="Un enlace por línea&#10;https://x.com/usuario/status/…&#10;https://www.instagram.com/reel/…&#10;https://www.tiktok.com/@usuario/photo/…"></textarea>
             <button type="button" class="btn btn-ghost" id="pegar">Pegar</button>
           </div>
+          <div id="turnstile" class="turnstile" hidden></div>
           <div class="actions">
             <button type="submit" class="btn btn-primary" id="preparar">Preparar</button>
             <p class="hint" id="pista">Sirven TikTok, X (x.com o twitter.com) e Instagram.</p>
@@ -82,10 +94,15 @@
           <li>Descarga el video, cada foto, todas en un ZIP o el MP3.</li>
         </ol>
         <p>En TikTok se pide el archivo con el que se reproduce el video, no el que lleva la marca de agua encima. Si solo existe la copia marcada, no la bajamos. Los textos que puso quien creó el video siguen en el archivo.</p>
-        <p>En X, las fotos salen en el tamaño original y los GIF como MP4. En Instagram, las fotos, los carruseles y los reels públicos. Si una red pide iniciar sesión, Nítido lo dice: un cookies.txt es opcional y no hace falta para lo que ya es público.</p>
+        <p>En X, las fotos salen en el tamaño original y los GIF como MP4. En Instagram, las fotos, los carruseles y los reels públicos. Si una red pide iniciar sesión, Vayl lo dice: un cookies.txt es opcional y no hace falta para lo que ya es público.</p>
         <p>Es para uso personal. No vuelvas a publicar el trabajo de otra persona como si fuera tuyo.</p>
       </section>
     </main>
+    <footer class="foot">
+      <a href="/terminos">Términos</a>
+      <a href="/privacidad">Privacidad</a>
+      <a href="/retiro">Retirar un contenido</a>
+    </footer>
   </div>
   <script src="/static/app.js"></script>
 </body>
